@@ -12,13 +12,13 @@ Status key: [ ] todo, [~] in progress, [x] done
 
 ## Milestone 1: Storage Layer (Week 1-2)
 
-- [ ] T1.1 SQLite client: open with WAL, synchronous=NORMAL, busy_timeout, cache_size
+- [x] T1.1 SQLite client: open with WAL, synchronous=NORMAL, busy_timeout, cache_size
 - [x] T1.2 Versioned migrations runner (schema_version table)
 - [x] T1.3 Create schema: projects, decisions, checkpoints, locks, tasks, task_events, audit
-- [ ] T1.4 FTS5 table and triggers or sync routines for search_fts
-- [ ] T1.5 Single-writer queue plus read connection pool
-- [ ] T1.6 Backup job (VACUUM INTO, retain 7) and test restore
-- [ ] T1.7 Repository layer with unit tests against a temp database
+- [x] T1.4 FTS5 table and triggers or sync routines for search_fts
+- [x] T1.5 Single-writer queue plus read connection pool
+- [x] T1.6 Backup job (VACUUM INTO, retain 7) and test restore
+- [x] T1.7 Repository layer with unit tests against a temp database
 
 ## Milestone 2: MCP Server and Core Tools (Week 2-3)
 
