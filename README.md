@@ -40,4 +40,16 @@ GitHub push webhooks trigger diff parsing, symbol mapping, and architecture log 
 
 ## Status
 
-Milestone 0 foundation and Milestone 1 storage are implemented. Milestone 2 MCP server and core tools are next.
+Milestone 0 foundation, Milestone 1 storage, and Milestone 2 MCP core tools are implemented. Milestone 3 GitHub sync is next.
+
+Generate an agent token and configure only its hash in `AGENT_TOKEN_HASHES`:
+
+```bash
+bun run token:generate
+```
+
+For local MCP clients that require stdio, use:
+
+```bash
+bun run stdio
+```

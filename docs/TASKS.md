@@ -22,16 +22,16 @@ Status key: [ ] todo, [~] in progress, [x] done
 
 ## Milestone 2: MCP Server and Core Tools (Week 2-3)
 
-- [ ] T2.1 MCP server skeleton on Bun with HTTP streamable transport at /mcp
-- [ ] T2.2 stdio shim for local clients
-- [ ] T2.3 Bearer token auth using hashed tokens, with a CLI to generate tokens
-- [ ] T2.4 Tool: remember_decision (append-only, supersedes support)
-- [ ] T2.5 Tool: record_checkpoint
-- [ ] T2.6 Tool: get_active_locks and internal lock acquire, renew, release, expire
-- [ ] T2.7 Tool: update_task_status with state machine validation and task_events audit
-- [ ] T2.8 Tool: get_project_context with token budget and rendered markdown
-- [ ] T2.9 Tool descriptions written for agent consumption (when to call, what it returns)
-- [ ] T2.10 Contract tests: call each tool via MCP client and assert schema
+- [x] T2.1 MCP server skeleton on Bun with HTTP streamable transport at /mcp
+- [x] T2.2 stdio shim for local clients
+- [x] T2.3 Bearer token auth using hashed tokens, with a CLI to generate tokens
+- [x] T2.4 Tool: remember_decision (append-only, supersedes support)
+- [x] T2.5 Tool: record_checkpoint
+- [x] T2.6 Tool: get_active_locks and internal lock acquire, renew, release, expire
+- [x] T2.7 Tool: update_task_status with state machine validation and task_events audit
+- [x] T2.8 Tool: get_project_context with token budget and rendered markdown
+- [x] T2.9 Tool descriptions written for agent consumption (when to call, what it returns)
+- [x] T2.10 Contract tests: call each tool via MCP client and assert schema
 
 ## Milestone 3: GitHub Sync Engine (Week 3-5)
 

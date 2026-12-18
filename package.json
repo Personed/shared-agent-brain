@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "bun run src/index.ts",
     "start": "bun run src/index.ts",
+    "stdio": "bun run src/server/stdio.ts",
+    "token:generate": "bun run src/server/token-cli.ts generate",
+    "token:hash": "bun run src/server/token-cli.ts hash",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint .",
     "format": "biome format .",
@@ -14,6 +17,7 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^3.23.8"
   },
   "devDependencies": {
