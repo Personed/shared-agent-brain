@@ -15,7 +15,8 @@
     "format:write": "biome format --write .",
     "check": "biome ci .",
     "test": "bun test",
-    "test:load": "bun run scripts/load-test.ts"
+    "test:load": "bun run scripts/load-test.ts",
+    "reindex": "bun run src/sync/reindex.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

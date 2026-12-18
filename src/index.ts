@@ -1,8 +1,12 @@
 import { loadConfig } from "./config";
+import { startBackupJob } from "./db/backup";
 import { BrainDatabase } from "./db/client";
 import { applyMigrations } from "./db/migrations";
 import { createLogger, newRequestId } from "./obs/log";
+import { startMemoryMonitor } from "./obs/metrics";
+import { createObservabilityRoutes } from "./obs/routes";
 import { type AdditionalRoute, startHttpServer } from "./server/http";
+import { createGracefulShutdown, startLockExpirySweep } from "./server/maintenance";
 import { GitHubSyncEngine } from "./sync/engine";
 import { GitHubClient } from "./sync/github";
 import { createGitHubWebhookHandler } from "./sync/webhook";
@@ -28,9 +32,20 @@ if (config.githubWebhookSecret) {
     path: "/webhooks/github",
     handler: createGitHubWebhookHandler(syncEngine, config.githubWebhookSecret),
   });
+  if (config.repoAllowlist.length === 0) {
+    logger.warn("github repo allowlist is empty; all push events will be ignored");
+  }
 } else {
   logger.warn("github webhook sync disabled: GITHUB_WEBHOOK_SECRET is not configured");
 }
+
+additionalRoutes.push(
+  ...createObservabilityRoutes({
+    brain,
+    syncEngine,
+    logger: logger.child({ component: "metrics" }),
+  }),
+);
 
 const server = startHttpServer({
   brain,
@@ -39,23 +54,46 @@ const server = startHttpServer({
   port: config.port,
 });
 
+const stopMemoryMonitor = startMemoryMonitor({
+  logger: logger.child({ component: "memory-monitor" }),
+});
+const stopLockExpirySweep = startLockExpirySweep(brain, {
+  logger: logger.child({ component: "lock-expiry-sweep" }),
+});
+const stopBackupJob = startBackupJob(brain, {
+  backupDir: config.backupDir,
+  retain: 7,
+  runImmediately: true,
+  onError: (error) => logger.error("backup job failed", { error }),
+});
+
 logger.info("shared-agent-brain initialized", {
   requestId: newRequestId(),
   dbPath: config.dbPath,
   port: server.port,
   embeddingsEnabled: config.enableEmbeddings,
   agentTokensConfigured: config.agentTokenHashes.length,
+  backupDir: config.backupDir,
 });
 
-async function shutdown() {
-  logger.info("shared-agent-brain shutting down");
-  server.stop(true);
-  if (syncEngine) {
-    await syncEngine.drain();
-    syncEngine.close();
-  }
-  await brain.close();
-  process.exit(0);
+const shutdownCore = createGracefulShutdown({
+  brain,
+  server,
+  syncEngine,
+  logger,
+  drainTimeoutMs: 10_000,
+});
+let shutdownPromise: Promise<void> | undefined;
+
+function shutdown() {
+  shutdownPromise ??= (async () => {
+    stopMemoryMonitor();
+    stopLockExpirySweep();
+    stopBackupJob();
+    await shutdownCore();
+    process.exit(0);
+  })();
+  void shutdownPromise;
 }
 
 process.on("SIGINT", shutdown);

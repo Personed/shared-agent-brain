@@ -132,7 +132,7 @@ export class GitHubSyncEngine {
     if (!payload || !repo || !before || !after) {
       return { status: 400, body: { error: "invalid_push_payload" } };
     }
-    if (this.repoAllowlist.size > 0 && !this.repoAllowlist.has(repo)) {
+    if (!this.repoAllowlist.has(repo)) {
       return { status: 202, body: { status: "ignored", reason: "repo_allowlist" } };
     }
 

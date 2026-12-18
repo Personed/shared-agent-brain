@@ -170,11 +170,11 @@ Embeddings are off by default. When enabled, the embedding provider is remote (n
 
 ## 9. Deployment on Vertra Cloud
 
-- Dockerfile based on oven/bun:1-slim, non-root user, HEALTHCHECK on /healthz.
-- Persistent volume mounted at /data (DB_PATH=/data/brain.db).
-- Single replica (SQLite is single-writer).
-- Environment: GITHUB_WEBHOOK_SECRET, GITHUB_TOKEN, AGENT_TOKEN_HASHES, REPO_ALLOWLIST, ENABLE_EMBEDDINGS, LOG_LEVEL.
-- Public HTTPS endpoint for /mcp and /webhooks/github.
+- Dockerfile based on oven/bun:1-slim, non-root user, HEALTHCHECK on /healthz for container validation. Vertra currently ignores HEALTHCHECK/USER and runs the app unprivileged itself.
+- Vertra persistent application disk mounted at /app (DB_PATH=/app/brain.db, BACKUP_DIR=/app/backups). Current Vertra docs do not support a separate /data volume for custom images.
+- Single replica (SQLite is single-writer); web publishing uses at least 512 MB memory and injected PORT/HOST.
+- Environment: DB_PATH, BACKUP_DIR, GITHUB_WEBHOOK_SECRET, GITHUB_TOKEN, AGENT_TOKEN_HASHES, REPO_ALLOWLIST, ENABLE_EMBEDDINGS, LOG_LEVEL.
+- Public HTTPS endpoint for /mcp, /webhooks/github, /healthz, and /metrics.
 
 ## 10. Testing Strategy
 

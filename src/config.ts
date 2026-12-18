@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { z } from "zod";
 
 const commaSeparated = z
@@ -14,6 +15,7 @@ const commaSeparated = z
 const envSchema = z
   .object({
     DB_PATH: z.string().min(1).default("./brain.db"),
+    BACKUP_DIR: z.string().min(1).optional(),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
     GITHUB_WEBHOOK_SECRET: z.string().optional(),
@@ -27,6 +29,7 @@ const envSchema = z
   })
   .transform((env) => ({
     dbPath: env.DB_PATH,
+    backupDir: env.BACKUP_DIR ?? join(dirname(env.DB_PATH), "backups"),
     logLevel: env.LOG_LEVEL,
     port: env.PORT,
     githubWebhookSecret: env.GITHUB_WEBHOOK_SECRET,
