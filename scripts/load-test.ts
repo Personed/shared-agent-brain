@@ -110,6 +110,16 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
         maxTokens: 2000,
       }),
     );
+    const contextBroadFts = await measureOperation(iterations, () =>
+      getProjectContext(brain, {
+        project: "load-project",
+        query: "function",
+        maxTokens: 2000,
+      }),
+    );
+    const ftsBroadDirect = await measureOperation(iterations, async () =>
+      brain.read((db) => searchIndex(db, "function", { projectId: 1, limit: 10 })),
+    );
     const embeddingBenchmarks = includeEmbeddings
       ? {
           vector_dimensions: vectorDimensions,
@@ -140,6 +150,8 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
       heap_used_mb: round(memory.heapUsed / 1024 / 1024),
       context_without_query: contextCold,
       context_with_fts_query: contextFts,
+      context_with_broad_fts_query: contextBroadFts,
+      fts_broad_direct: ftsBroadDirect,
       ...embeddingBenchmarks,
     };
   } finally {
