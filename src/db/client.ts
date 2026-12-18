@@ -109,11 +109,11 @@ export class BrainDatabase {
     if (this.writer.inTransaction) {
       this.writer.exec("ROLLBACK");
     }
-    if (this.path !== ":memory:") {
-      this.writer.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    }
     for (const reader of this.readers) {
       reader.close();
+    }
+    if (this.path !== ":memory:") {
+      this.writer.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     }
     this.writer.close();
   }
