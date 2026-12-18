@@ -37,10 +37,11 @@ GitHub push webhooks trigger diff parsing, symbol mapping, and architecture log 
 - docs/PRD.md: product requirements
 - docs/ARCHITECTURE.md: architecture spec
 - docs/TASKS.md: roadmap and task list
+- docs/DEPLOYMENT.md: Vertra deploy, smoke test, backup/restore, rotation, and reindex runbook
 
 ## Status
 
-Milestones 0-3 are implemented: foundation, storage, MCP core tools, and GitHub sync. Production hardening and deployment artifacts are next.
+Milestones 0-5 are implemented: foundation, storage, MCP core tools, GitHub sync, search contracts/benchmarks, and production hardening. Vertra deployment artifacts and the operations runbook are included; account-side secrets, webhook registration, production smoke, and client connection remain operator steps documented in docs/DEPLOYMENT.md.
 
 Generate an agent token and configure only its hash in `AGENT_TOKEN_HASHES`:
 
