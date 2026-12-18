@@ -40,4 +40,4 @@ GitHub push webhooks trigger diff parsing, symbol mapping, and architecture log 
 
 ## Status
 
-Milestone 0 foundation is implemented. Milestone 1 has the initial versioned schema and migration runner; storage runtime integration continues in Milestone 1.
+Milestone 0 foundation and Milestone 1 storage are implemented. Milestone 2 MCP server and core tools are next.
