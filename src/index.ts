@@ -78,7 +78,7 @@ logger.info("shared-agent-brain initialized", {
   dbPath: config.dbPath,
   port: server.port,
   embeddingsEnabled: config.enableEmbeddings,
-  agentTokensConfigured: config.agentTokenHashes.length,
+  configuredAgentCount: config.agentTokenHashes.length,
   backupDir: config.backupDir,
 });
 
