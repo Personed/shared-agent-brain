@@ -55,9 +55,10 @@ export class BrainDatabase {
       options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS,
     );
 
-    const readerCount = options.path === ":memory:"
-      ? 0
-      : Math.max(0, options.readConnections ?? DEFAULT_READ_CONNECTIONS);
+    const readerCount =
+      options.path === ":memory:"
+        ? 0
+        : Math.max(0, options.readConnections ?? DEFAULT_READ_CONNECTIONS);
     for (let index = 0; index < readerCount; index += 1) {
       const reader = new Database(options.path, { readonly: true, create: false });
       configure(
@@ -123,7 +124,7 @@ export class BrainDatabase {
     }
     const reader = this.readers[this.readCursor % this.readers.length];
     this.readCursor = (this.readCursor + 1) % this.readers.length;
-    return reader;
+    return reader ?? this.writer;
   }
 }
 

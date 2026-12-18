@@ -1,5 +1,5 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { all, get, run, type BrainDatabase } from "./client";
+import { type BrainDatabase, all, get, run } from "./client";
 import { deleteSearchEntry, upsertSearchEntry } from "./search";
 
 export interface ProjectRow {
@@ -184,11 +184,17 @@ export class BrainRepository {
          ON CONFLICT(project_id, path) DO UPDATE SET last_sha = excluded.last_sha, language = excluded.language, removed = excluded.removed`,
         [projectId, path, sha, language, removed ? 1 : 0],
       );
-      const file = get<{ id: number }>(db, "SELECT id FROM files WHERE project_id = ? AND path = ?", [projectId, path]);
+      const file = get<{ id: number }>(
+        db,
+        "SELECT id FROM files WHERE project_id = ? AND path = ?",
+        [projectId, path],
+      );
       if (!file) {
         throw new Error(`file not found after upsert: ${path}`);
       }
-      const oldSymbols = all<{ id: number }>(db, "SELECT id FROM symbols WHERE file_id = ?", [file.id]);
+      const oldSymbols = all<{ id: number }>(db, "SELECT id FROM symbols WHERE file_id = ?", [
+        file.id,
+      ]);
       for (const symbol of oldSymbols) {
         deleteSearchEntry(db, "symbol", String(symbol.id));
       }
@@ -215,9 +221,18 @@ export class BrainRepository {
     });
   }
 
-  transitionTask(taskId: number, toStatus: TaskStatus, agent = "unknown", note: string | null = null) {
+  transitionTask(
+    taskId: number,
+    toStatus: TaskStatus,
+    agent = "unknown",
+    note: string | null = null,
+  ) {
     return this.brain.writeTransaction((db) => {
-      const task = get<{ id: number; status: TaskStatus }>(db, "SELECT id, status FROM tasks WHERE id = ?", [taskId]);
+      const task = get<{ id: number; status: TaskStatus }>(
+        db,
+        "SELECT id, status FROM tasks WHERE id = ?",
+        [taskId],
+      );
       if (!task) {
         throw new Error(`task not found: ${taskId}`);
       }
@@ -225,7 +240,11 @@ export class BrainRepository {
         throw new Error(`invalid task transition: ${task.status} -> ${toStatus}`);
       }
       const changedAt = now();
-      run(db, "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?", [toStatus, changedAt, taskId]);
+      run(db, "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?", [
+        toStatus,
+        changedAt,
+        taskId,
+      ]);
       run(
         db,
         "INSERT INTO task_events(task_id, from_status, to_status, agent, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",

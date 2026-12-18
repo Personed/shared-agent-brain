@@ -21,7 +21,9 @@ type SearchMapRow = {
 };
 
 export function ensureSearchIndex(db: Database) {
-  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(kind, ref_id, title, body, content='')");
+  db.exec(
+    "CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(kind, ref_id, title, body, content='')",
+  );
   db.exec(`
     CREATE TABLE IF NOT EXISTS search_fts_map (
       kind TEXT NOT NULL,
@@ -48,16 +50,19 @@ export function upsertSearchEntry(db: Database, entry: SearchEntry) {
       "INSERT INTO search_fts(search_fts, rowid, kind, ref_id, title, body) VALUES('delete', ?, ?, ?, ?, ?)",
       [existing.rowid, existing.kind, existing.ref_id, existing.title, existing.body],
     );
-    run(
-      db,
-      "INSERT INTO search_fts(rowid, kind, ref_id, title, body) VALUES (?, ?, ?, ?, ?)",
-      [existing.rowid, entry.kind, entry.refId, entry.title, entry.body],
-    );
-    run(
-      db,
-      "UPDATE search_fts_map SET title = ?, body = ? WHERE kind = ? AND ref_id = ?",
-      [entry.title, entry.body, entry.kind, entry.refId],
-    );
+    run(db, "INSERT INTO search_fts(rowid, kind, ref_id, title, body) VALUES (?, ?, ?, ?, ?)", [
+      existing.rowid,
+      entry.kind,
+      entry.refId,
+      entry.title,
+      entry.body,
+    ]);
+    run(db, "UPDATE search_fts_map SET title = ?, body = ? WHERE kind = ? AND ref_id = ?", [
+      entry.title,
+      entry.body,
+      entry.kind,
+      entry.refId,
+    ]);
     return existing.rowid;
   }
 
@@ -67,11 +72,13 @@ export function upsertSearchEntry(db: Database, entry: SearchEntry) {
     [entry.kind, entry.refId, entry.title, entry.body],
   );
   const rowid = Number(inserted.lastInsertRowid);
-  run(
-    db,
-    "INSERT INTO search_fts_map(kind, ref_id, rowid, title, body) VALUES (?, ?, ?, ?, ?)",
-    [entry.kind, entry.refId, rowid, entry.title, entry.body],
-  );
+  run(db, "INSERT INTO search_fts_map(kind, ref_id, rowid, title, body) VALUES (?, ?, ?, ?, ?)", [
+    entry.kind,
+    entry.refId,
+    rowid,
+    entry.title,
+    entry.body,
+  ]);
   return rowid;
 }
 
@@ -117,11 +124,9 @@ export function searchIndex(
 export function syncSearchEntries(db: Database, kind: string, entries: SearchEntry[]) {
   ensureSearchIndex(db);
   const keep = new Set(entries.map((entry) => entry.refId));
-  const existing = all<{ ref_id: string }>(
-    db,
-    "SELECT ref_id FROM search_fts_map WHERE kind = ?",
-    [kind],
-  );
+  const existing = all<{ ref_id: string }>(db, "SELECT ref_id FROM search_fts_map WHERE kind = ?", [
+    kind,
+  ]);
   for (const row of existing) {
     if (!keep.has(row.ref_id)) {
       deleteSearchEntry(db, kind, row.ref_id);

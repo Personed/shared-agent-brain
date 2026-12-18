@@ -17,8 +17,8 @@ describe("migration runner", () => {
     const db = new Database(":memory:");
 
     try {
-      expect(listMigrations()).toEqual(["0001_initial.sql"]);
-      expect(applyMigrations(db)).toEqual(["0001_initial.sql"]);
+      expect(listMigrations()).toEqual(["0001_initial.sql", "0002_search_index.sql"]);
+      expect(applyMigrations(db)).toEqual(["0001_initial.sql", "0002_search_index.sql"]);
       expect(applyMigrations(db)).toEqual([]);
 
       const tables = tableNames(db);
@@ -36,6 +36,7 @@ describe("migration runner", () => {
         "architecture_log",
         "audit",
         "search_fts",
+        "search_fts_map",
       ]) {
         expect(tables.has(table)).toBe(true);
       }
