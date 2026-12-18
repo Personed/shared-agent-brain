@@ -76,6 +76,9 @@ export function createRemoteEmbeddingProvider(
         const ordered = [...payload.data].sort(
           (left, right) => (left.index ?? 0) - (right.index ?? 0),
         );
+        if (ordered.some((item, index) => item.index !== index)) {
+          throw new Error("embedding provider returned an invalid response");
+        }
         embeddings.push(
           ...ordered.map((item) => {
             if (

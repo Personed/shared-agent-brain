@@ -53,6 +53,24 @@ describe("remote embedding provider", () => {
     await expect(provider.embed(["text"])).rejects.not.toThrow("secret-token upstream failure");
   });
 
+  test("rejects misaligned embedding response indexes", async () => {
+    const provider = createRemoteEmbeddingProvider({
+      apiKey: "test-key",
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { index: 0, embedding: [1, 0] },
+              { index: 0, embedding: [0, 1] },
+            ],
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch,
+    });
+
+    await expect(provider.embed(["one", "two"])).rejects.toThrow("invalid response");
+  });
+
   test("rejects malformed embedding responses", async () => {
     const fetchImpl = (async () =>
       new Response(JSON.stringify({ data: [{ index: 0, embedding: [Number.NaN] }] }), {

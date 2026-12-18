@@ -95,7 +95,7 @@ export class BrainRepository {
     const body = [input.decision, input.rationale, input.alternatives, input.tags, input.refs]
       .filter(Boolean)
       .join("\n");
-    const [embedding] = await embedTextsSafely(this.embedding, [body]);
+    const [embedding] = await embedTextsSafely(this.embedding, [`${input.title}\n${body}`]);
     return this.brain.writeTransaction((db) => {
       const createdAt = now();
       const result = run(
@@ -145,7 +145,9 @@ export class BrainRepository {
     const body = [input.summary, input.filesTouched, input.nextSteps, input.branch, input.commitSha]
       .filter(Boolean)
       .join("\n");
-    const [embedding] = await embedTextsSafely(this.embedding, [body]);
+    const [embedding] = await embedTextsSafely(this.embedding, [
+      `Checkpoint by ${input.agent}\n${body}`,
+    ]);
     return this.brain.writeTransaction((db) => {
       const result = run(
         db,

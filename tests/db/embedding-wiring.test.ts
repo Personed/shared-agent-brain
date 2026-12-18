@@ -131,6 +131,31 @@ describe("embedding wiring", () => {
     expect(replacementRows[0]?.title).toBe("function replacementSymbol");
   });
 
+  test("includes decision and checkpoint titles in embedding inputs", async () => {
+    const embeddedTexts: string[] = [];
+    const embedding = runtime(async (texts) => {
+      embeddedTexts.push(...texts);
+      return unitEmbeddings(texts);
+    });
+    const repository = new BrainRepository(brain, embedding);
+    const project = await repository.ensureProject("embedding-content-project");
+
+    await repository.addDecision({
+      projectId: project.id,
+      title: "Choose hybrid retrieval",
+      decision: "Use FTS plus vectors",
+      rationale: "Exact and semantic recall differ",
+    });
+    await repository.addCheckpoint({
+      projectId: project.id,
+      agent: "memory-agent",
+      summary: "Hybrid retrieval wired",
+    });
+
+    expect(embeddedTexts[0]).toContain("Choose hybrid retrieval");
+    expect(embeddedTexts[1]).toContain("Checkpoint by memory-agent");
+  });
+
   test("batches architecture log embedding generation and preserves row alignment", async () => {
     const batchSizes: number[] = [];
     const embedding = runtime(async (texts) => {
