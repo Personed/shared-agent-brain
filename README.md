@@ -40,7 +40,7 @@ GitHub push webhooks trigger diff parsing, symbol mapping, and architecture log 
 
 ## Status
 
-Milestone 0 foundation, Milestone 1 storage, and Milestone 2 MCP core tools are implemented. Milestone 3 GitHub sync is next.
+Milestones 0-3 are implemented: foundation, storage, MCP core tools, and GitHub sync. Production hardening and deployment artifacts are next.
 
 Generate an agent token and configure only its hash in `AGENT_TOKEN_HASHES`:
 

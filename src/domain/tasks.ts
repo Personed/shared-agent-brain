@@ -1,6 +1,5 @@
 import { type BrainDatabase, get } from "../db/client";
 import { BrainRepository } from "../db/repository";
-import { acquireTaskLock, releaseTaskLock } from "./locks";
 
 export interface UpdateTaskStatusInput {
   project: string;
@@ -30,35 +29,21 @@ export async function updateTaskStatus(brain: BrainDatabase, input: UpdateTaskSt
     throw new Error(`task not found in project ${input.project}: ${input.task_id}`);
   }
 
-  const transition = await repository.transitionTask(
-    input.task_id,
-    input.status,
+  const transition = await repository.transitionTaskWithLock({
+    projectId: project.id,
+    taskId: input.task_id,
+    toStatus: input.status,
     agent,
-    input.note ?? null,
-  );
-
-  let lock: unknown = null;
-  if (input.status === "in_progress") {
-    lock = await acquireTaskLock(brain, {
-      projectId: project.id,
-      taskId: input.task_id,
-      agent,
-    });
-  }
-
-  if (input.status === "done" || input.status === "todo") {
-    await releaseTaskLock(brain, {
-      projectId: project.id,
-      taskId: input.task_id,
-      agent,
-    });
-  }
+    note: input.note ?? null,
+    acquireLock: input.status === "in_progress",
+    releaseLock: input.status === "done" || input.status === "todo",
+  });
 
   return {
     task_id: input.task_id,
     project: project.slug,
     from_status: transition.from,
     to_status: transition.to,
-    lock,
+    lock: transition.lock,
   };
 }

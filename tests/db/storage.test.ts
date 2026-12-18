@@ -107,18 +107,21 @@ describe("search index", () => {
       upsertSearchEntry(db, {
         kind: "decision",
         refId: "1",
+        projectId: 1,
         title: "Use SQLite",
         body: "WAL storage decision",
       });
       upsertSearchEntry(db, {
         kind: "decision",
         refId: "1",
+        projectId: 1,
         title: "Use SQLite",
         body: "updated storage rationale",
       });
       upsertSearchEntry(db, {
         kind: "checkpoint",
         refId: "2",
+        projectId: 1,
         title: "Checkpoint",
         body: "implemented symbols",
       });
@@ -164,6 +167,30 @@ describe("BrainRepository", () => {
     expect(
       brain.read((db) => all(db, "SELECT action FROM audit ORDER BY id")).length,
     ).toBeGreaterThanOrEqual(3);
+  });
+
+  test("scopes FTS hits by project", async () => {
+    const repository = new BrainRepository(brain);
+    const firstProject = await repository.ensureProject("first-project");
+    const secondProject = await repository.ensureProject("second-project");
+    const firstDecision = await repository.addDecision({
+      projectId: firstProject.id,
+      title: "Shared search term",
+      decision: "first project uses isolated search",
+      rationale: "project scoped",
+    });
+    await repository.addDecision({
+      projectId: secondProject.id,
+      title: "Shared search term",
+      decision: "second project uses isolated search",
+      rationale: "project scoped",
+    });
+
+    const hits = brain.read((db) =>
+      searchIndex(db, "isolated", { projectId: firstProject.id, kind: "decision" }),
+    );
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.refId).toBe(String(firstDecision));
   });
 
   test("replaces file symbols and removes stale symbol index entries", async () => {
@@ -216,6 +243,38 @@ describe("BrainRepository", () => {
       { from_status: "in_progress", to_status: "review" },
       { from_status: "review", to_status: "done" },
     ]);
+  });
+
+  test("rolls back task transition when another agent holds the task lock", async () => {
+    const repository = new BrainRepository(brain);
+    const project = await repository.ensureProject("brain");
+    await brain.write((db) =>
+      run(
+        db,
+        "INSERT INTO tasks(project_id, key, title, status, assignee, updated_at) VALUES (?, ?, ?, 'todo', ?, ?)",
+        [project.id, "T1", "storage", "devin", new Date().toISOString()],
+      ),
+    );
+    await repository.acquireLock(project.id, "task", "1", "other-agent", { taskId: 1 });
+
+    await expect(
+      repository.transitionTaskWithLock({
+        projectId: project.id,
+        taskId: 1,
+        toStatus: "in_progress",
+        agent: "devin",
+        acquireLock: true,
+      }),
+    ).rejects.toThrow("task lock held by other-agent");
+
+    expect(
+      brain.read(
+        (db) => get<{ status: string }>(db, "SELECT status FROM tasks WHERE id = 1")?.status,
+      ),
+    ).toBe("todo");
+    expect(brain.read((db) => all(db, "SELECT * FROM task_events WHERE task_id = 1"))).toHaveLength(
+      0,
+    );
   });
 
   test("acquires, renews, blocks conflicting agents, and releases locks", async () => {

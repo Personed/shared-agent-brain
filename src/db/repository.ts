@@ -108,6 +108,7 @@ export class BrainRepository {
       upsertSearchEntry(db, {
         kind: "decision",
         refId: String(id),
+        projectId: input.projectId,
         title: input.title,
         body: [input.decision, input.rationale, input.alternatives, input.tags, input.refs]
           .filter(Boolean)
@@ -139,6 +140,7 @@ export class BrainRepository {
       upsertSearchEntry(db, {
         kind: "checkpoint",
         refId: String(id),
+        projectId: input.projectId,
         title: `Checkpoint by ${input.agent}`,
         body: [input.summary, input.filesTouched, input.nextSteps, input.branch, input.commitSha]
           .filter(Boolean)
@@ -161,6 +163,7 @@ export class BrainRepository {
       upsertSearchEntry(db, {
         kind: "architecture",
         refId: String(id),
+        projectId: input.projectId,
         title: `${input.change}: ${input.path}`,
         body: [input.summary, input.sha, input.path].join("\n"),
       });
@@ -212,6 +215,7 @@ export class BrainRepository {
         upsertSearchEntry(db, {
           kind: "symbol",
           refId: String(id),
+          projectId,
           title: `${symbol.kind} ${symbol.name}`,
           body: `${path}\n${symbol.name}\n${symbol.kind}`,
         });
@@ -227,31 +231,47 @@ export class BrainRepository {
     agent = "unknown",
     note: string | null = null,
   ) {
+    return this.brain.writeTransaction((db) =>
+      transitionTaskInDb(db, taskId, toStatus, agent, note),
+    );
+  }
+
+  transitionTaskWithLock(input: {
+    projectId: number;
+    taskId: number;
+    toStatus: TaskStatus;
+    agent: string;
+    note?: string | null;
+    acquireLock?: boolean;
+    releaseLock?: boolean;
+  }) {
     return this.brain.writeTransaction((db) => {
-      const task = get<{ id: number; status: TaskStatus }>(
+      const transition = transitionTaskInDb(
         db,
-        "SELECT id, status FROM tasks WHERE id = ?",
-        [taskId],
+        input.taskId,
+        input.toStatus,
+        input.agent,
+        input.note ?? null,
       );
-      if (!task) {
-        throw new Error(`task not found: ${taskId}`);
+      let lock: unknown = null;
+      if (input.acquireLock) {
+        const acquisition = acquireLockInDb(
+          db,
+          input.projectId,
+          "task",
+          String(input.taskId),
+          input.agent,
+          { taskId: input.taskId },
+        );
+        if (!acquisition.acquired) {
+          throw new Error(`task lock held by ${acquisition.heldBy} until ${acquisition.expiresAt}`);
+        }
+        lock = acquisition;
       }
-      if (!VALID_TRANSITIONS[task.status].includes(toStatus)) {
-        throw new Error(`invalid task transition: ${task.status} -> ${toStatus}`);
+      if (input.releaseLock) {
+        releaseTaskLockInDb(db, input.projectId, input.taskId, input.agent);
       }
-      const changedAt = now();
-      run(db, "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?", [
-        toStatus,
-        changedAt,
-        taskId,
-      ]);
-      run(
-        db,
-        "INSERT INTO task_events(task_id, from_status, to_status, agent, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        [taskId, task.status, toStatus, agent, note, changedAt],
-      );
-      insertAudit(db, agent, "task.transition", `task:${taskId}`);
-      return { from: task.status, to: toStatus };
+      return { ...transition, lock };
     });
   }
 
@@ -276,33 +296,9 @@ export class BrainRepository {
     agent: string,
     options: { taskId?: number | null; ttlMs?: number } = {},
   ) {
-    return this.brain.writeTransaction((db) => {
-      expireLocks(db, projectId);
-      const acquiredAt = now();
-      const expiresAt = new Date(Date.now() + (options.ttlMs ?? 30 * 60_000)).toISOString();
-      const existing = get<{ id: number; agent: string; expires_at: string }>(
-        db,
-        `SELECT id, agent, expires_at FROM locks
-         WHERE project_id = ? AND target_type = ? AND target = ? AND released_at IS NULL AND expires_at > ?`,
-        [projectId, targetType, target, acquiredAt],
-      );
-      if (existing && existing.agent !== agent) {
-        return { acquired: false, heldBy: existing.agent, expiresAt: existing.expires_at };
-      }
-      if (existing) {
-        run(db, "UPDATE locks SET expires_at = ? WHERE id = ?", [expiresAt, existing.id]);
-        insertAudit(db, agent, "lock.renew", `${targetType}:${target}`);
-        return { acquired: true, lockId: existing.id, expiresAt };
-      }
-      const result = run(
-        db,
-        `INSERT INTO locks(project_id, target_type, target, agent, task_id, acquired_at, expires_at, released_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
-        [projectId, targetType, target, agent, nullable(options.taskId), acquiredAt, expiresAt],
-      );
-      insertAudit(db, agent, "lock.acquire", `${targetType}:${target}`);
-      return { acquired: true, lockId: Number(result.lastInsertRowid), expiresAt };
-    });
+    return this.brain.writeTransaction((db) =>
+      acquireLockInDb(db, projectId, targetType, target, agent, options),
+    );
   }
 
   releaseLock(lockId: number, agent: string) {
@@ -319,6 +315,97 @@ export class BrainRepository {
       return result.changes > 0;
     });
   }
+}
+
+function transitionTaskInDb(
+  db: Database,
+  taskId: number,
+  toStatus: TaskStatus,
+  agent: string,
+  note: string | null,
+) {
+  const task = get<{ id: number; status: TaskStatus }>(
+    db,
+    "SELECT id, status FROM tasks WHERE id = ?",
+    [taskId],
+  );
+  if (!task) {
+    throw new Error(`task not found: ${taskId}`);
+  }
+  if (!VALID_TRANSITIONS[task.status].includes(toStatus)) {
+    throw new Error(`invalid task transition: ${task.status} -> ${toStatus}`);
+  }
+  const changedAt = now();
+  run(db, "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?", [
+    toStatus,
+    changedAt,
+    taskId,
+  ]);
+  run(
+    db,
+    "INSERT INTO task_events(task_id, from_status, to_status, agent, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    [taskId, task.status, toStatus, agent, note, changedAt],
+  );
+  insertAudit(db, agent, "task.transition", `task:${taskId}`);
+  return { from: task.status, to: toStatus };
+}
+
+function acquireLockInDb(
+  db: Database,
+  projectId: number,
+  targetType: string,
+  target: string,
+  agent: string,
+  options: { taskId?: number | null; ttlMs?: number } = {},
+) {
+  expireLocks(db, projectId);
+  const acquiredAt = now();
+  const expiresAt = new Date(Date.now() + (options.ttlMs ?? 30 * 60_000)).toISOString();
+  const existing = get<{ id: number; agent: string; expires_at: string }>(
+    db,
+    `SELECT id, agent, expires_at FROM locks
+     WHERE project_id = ? AND target_type = ? AND target = ? AND released_at IS NULL AND expires_at > ?`,
+    [projectId, targetType, target, acquiredAt],
+  );
+  if (existing && existing.agent !== agent) {
+    return { acquired: false, heldBy: existing.agent, expiresAt: existing.expires_at };
+  }
+  if (existing) {
+    run(db, "UPDATE locks SET expires_at = ? WHERE id = ?", [expiresAt, existing.id]);
+    insertAudit(db, agent, "lock.renew", `${targetType}:${target}`);
+    return { acquired: true, lockId: existing.id, expiresAt };
+  }
+  const result = run(
+    db,
+    `INSERT INTO locks(project_id, target_type, target, agent, task_id, acquired_at, expires_at, released_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+    [projectId, targetType, target, agent, nullable(options.taskId), acquiredAt, expiresAt],
+  );
+  insertAudit(db, agent, "lock.acquire", `${targetType}:${target}`);
+  return { acquired: true, lockId: Number(result.lastInsertRowid), expiresAt };
+}
+
+function releaseTaskLockInDb(db: Database, projectId: number, taskId: number, agent: string) {
+  const lock = get<{ id: number }>(
+    db,
+    `SELECT id FROM locks
+     WHERE project_id = ? AND target_type = 'task' AND target = ? AND agent = ?
+       AND released_at IS NULL AND expires_at > ?
+     ORDER BY expires_at DESC LIMIT 1`,
+    [projectId, String(taskId), agent, now()],
+  );
+  if (!lock) {
+    return false;
+  }
+  const result = run(
+    db,
+    "UPDATE locks SET released_at = ? WHERE id = ? AND agent = ? AND released_at IS NULL",
+    [now(), lock.id, agent],
+  );
+  if (result.changes > 0) {
+    insertAudit(db, agent, "lock.release", `lock:${lock.id}`);
+  }
+  return result.changes > 0;
 }
 
 function expireLocks(db: Database, projectId: number) {
