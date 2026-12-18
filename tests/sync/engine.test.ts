@@ -220,6 +220,21 @@ describe("GitHubSyncEngine", () => {
         reason: "repo_allowlist",
       });
       expect(github.calls.compare).toBe(0);
+
+      const closedEngine = new GitHubSyncEngine({ brain, github: github.client });
+      expect(
+        (
+          await closedEngine.receive({
+            deliveryId: "d-empty-allowlist",
+            eventType: "push",
+            rawBody: payload,
+          })
+        ).body,
+      ).toEqual({
+        status: "ignored",
+        reason: "repo_allowlist",
+      });
+      expect(github.calls.compare).toBe(0);
     });
   });
 

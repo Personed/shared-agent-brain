@@ -12,6 +12,17 @@ export interface GitHubCompareResponse {
   files?: GitHubCompareFile[];
 }
 
+export interface GitHubTreeEntry {
+  path?: string;
+  type?: string;
+  size?: number;
+}
+
+export interface GitHubTreeResponse {
+  tree?: GitHubTreeEntry[];
+  truncated?: boolean;
+}
+
 export class GitHubApiError extends Error {
   constructor(
     message: string,
@@ -121,6 +132,18 @@ export class GitHubClient {
   async compare(repo: string, before: string, after: string): Promise<GitHubCompareResponse> {
     return this.request<GitHubCompareResponse>(
       `/repos/${encodeRepo(repo)}/compare/${encodeURIComponent(before)}...${encodeURIComponent(after)}`,
+    );
+  }
+
+  async listFiles(repo: string, ref: string): Promise<GitHubTreeEntry[]> {
+    const response = await this.request<GitHubTreeResponse>(
+      `/repos/${encodeRepo(repo)}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+    );
+    if (response.truncated) {
+      throw new Error(`git tree response is truncated for ${repo}@${ref}`);
+    }
+    return (response.tree ?? []).filter(
+      (entry) => entry.type === "blob" && typeof entry.path === "string",
     );
   }
 

@@ -6,6 +6,7 @@ describe("loadConfig", () => {
     const config = loadConfig({});
 
     expect(config.dbPath).toBe("./brain.db");
+    expect(config.backupDir).toBe("backups");
     expect(config.logLevel).toBe("info");
     expect(config.port).toBe(3000);
     expect(config.enableEmbeddings).toBe(false);

@@ -1,0 +1,16 @@
+.git
+.github
+node_modules
+tests
+docs
+scripts
+coverage
+dist
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+Dockerfile
+vertracloud.config

@@ -50,30 +50,30 @@ Status key: [ ] todo, [~] in progress, [x] done
 
 ## Milestone 4: Search and Semantics (Week 5-6)
 
-- [ ] T4.1 FTS5 queries wired into get_project_context
-- [ ] T4.2 Ranking: recency weighting plus BM25
-- [ ] T4.3 Optional sqlite-vec table behind ENABLE_EMBEDDINGS flag
-- [ ] T4.4 Remote embedding provider adapter (no local model)
-- [ ] T4.5 Benchmark FTS versus hybrid on a 100k symbol dataset
+- [x] T4.1 FTS5 queries wired into get_project_context
+- [x] T4.2 Ranking: recency weighting plus BM25
+- [x] T4.3 Optional sqlite-vec table behind ENABLE_EMBEDDINGS flag
+- [x] T4.4 Remote embedding provider adapter (no local model)
+- [x] T4.5 Benchmark FTS versus hybrid on a 100k symbol dataset
 
 ## Milestone 5: Hardening and Memory Budget (Week 6-7)
 
-- [ ] T5.1 Load test: 50k files, 100k symbols; record RSS and p95 latency
-- [ ] T5.2 Tune cache_size, queue limits, grammar lazy-loading cap (max 4)
-- [ ] T5.3 Enforce RSS alarm and log warning above 90 MB
-- [ ] T5.4 Graceful shutdown with WAL truncate and queue drain
-- [ ] T5.5 Lock expiry sweep and metrics endpoint
-- [ ] T5.6 Security review: token storage, webhook verify, log redaction
+- [x] T5.1 Load test: 50k files, 100k symbols; record RSS and p95 latency
+- [x] T5.2 Tune cache_size, queue limits, and bounded parser/extraction memory
+- [x] T5.3 Enforce RSS alarm and log warning above 90 MB
+- [x] T5.4 Graceful shutdown with WAL truncate and queue drain
+- [x] T5.5 Lock expiry sweep and metrics endpoint
+- [x] T5.6 Security review: token storage, webhook verify, log redaction
 
 ## Milestone 6: Deployment to Vertra Cloud (Week 7-8)
 
-- [ ] T6.1 Dockerfile (oven/bun:1-slim, non-root, HEALTHCHECK)
-- [ ] T6.2 Vertra Cloud service config with persistent volume at /data
+- [x] T6.1 Dockerfile (oven/bun:1-slim, non-root, HEALTHCHECK)
+- [x] T6.2 Vertra Cloud service config with persistent application disk at /app (Vertra does not provide a separate /data volume)
 - [ ] T6.3 Secrets configured: webhook secret, GitHub token, agent token hashes, allowlist
 - [ ] T6.4 Register GitHub webhook on Personed/shared-agent-brain and allowlisted repos
 - [ ] T6.5 Smoke test: push to repo, confirm symbols and architecture log update
 - [ ] T6.6 Connect Cursor, Claude, and one other client; verify get_project_context
-- [ ] T6.7 Runbook: restore from backup, rotate tokens, rebuild index
+- [x] T6.7 Runbook: restore from backup, rotate tokens, rebuild index
 
 ## Milestone 7: Post-v1 (Backlog)
 
