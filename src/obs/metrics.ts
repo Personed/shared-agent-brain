@@ -122,8 +122,9 @@ export function collectMetrics(options: MetricsOptions): MetricsSnapshot {
 
 export function createMetricsHandler(options: MetricsOptions) {
   let warningActive = false;
+  const startedAtMs = options.startedAtMs ?? options.now?.() ?? Date.now();
   return async (): Promise<Response> => {
-    const metrics = collectMetrics(options);
+    const metrics = collectMetrics({ ...options, startedAtMs });
     if (metrics.memory.over_budget && !warningActive) {
       options.logger?.warn("rss memory budget warning", {
         rssBytes: metrics.memory.rss_bytes,
