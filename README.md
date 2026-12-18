@@ -34,6 +34,7 @@ GitHub push webhooks trigger diff parsing, symbol mapping, and architecture log 
 
 ## Docs
 
+- Project site: https://personed.github.io/shared-agent-brain/
 - docs/PRD.md: product requirements
 - docs/ARCHITECTURE.md: architecture spec
 - docs/TASKS.md: roadmap and task list

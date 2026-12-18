@@ -1,0 +1,965 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shared Agent Brain — MCP memory for coding agents</title>
+  <meta name="description" content="Servidor MCP leve em Bun + SQLite que funciona como segundo cérebro compartilhado para Cursor, Devin, Claude, Grok e TALOS.">
+  <meta property="og:title" content="Shared Agent Brain">
+  <meta property="og:description" content="Memória operacional compartilhada para agentes de código: decisões, checkpoints, locks, tasks, símbolos e contexto sincronizado do GitHub.">
+  <meta property="og:type" content="website">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b12;
+      --panel: rgba(15, 23, 42, 0.78);
+      --panel-strong: #101827;
+      --text: #e5edf8;
+      --muted: #94a3b8;
+      --faint: #64748b;
+      --line: rgba(148, 163, 184, 0.18);
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --accent-3: #34d399;
+      --warning: #fbbf24;
+      --danger: #fb7185;
+      --code: #0b1220;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 20% 0%, rgba(56, 189, 248, 0.17), transparent 32rem),
+        radial-gradient(circle at 80% 8%, rgba(167, 139, 250, 0.15), transparent 30rem),
+        radial-gradient(circle at 50% 55%, rgba(52, 211, 153, 0.08), transparent 36rem),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    a { color: #7dd3fc; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      color: #c4b5fd;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--code);
+      line-height: 1.45;
+    }
+    pre code { color: #dbeafe; }
+    .container { width: min(1180px, calc(100% - 2rem)); margin: 0 auto; }
+
+    header.nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(18px);
+      background: rgba(7, 11, 18, 0.78);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.85rem 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #020617;
+      font-weight: 900;
+      box-shadow: 0 0 32px rgba(56, 189, 248, 0.28);
+    }
+    nav.links { display: flex; align-items: center; gap: 0.95rem; flex-wrap: wrap; }
+    nav.links a { color: var(--muted); font-size: 0.92rem; }
+    nav.links a:hover { color: var(--text); text-decoration: none; }
+    .repo-link {
+      border: 1px solid rgba(125, 211, 252, 0.35);
+      border-radius: 999px;
+      padding: 0.45rem 0.75rem;
+      color: #bae6fd !important;
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .hero { padding: 5.7rem 0 4.2rem; position: relative; }
+    .hero-grid { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 2.3rem; align-items: center; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.35rem 0.7rem;
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      border-radius: 999px;
+      color: #a7f3d0;
+      background: rgba(52, 211, 153, 0.08);
+      font-size: 0.88rem;
+      font-weight: 650;
+    }
+    .pulse {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--accent-3);
+      box-shadow: 0 0 0 6px rgba(52, 211, 153, 0.11);
+    }
+    h1 {
+      margin: 1.1rem 0 1rem;
+      font-size: clamp(2.55rem, 7vw, 5.9rem);
+      line-height: 0.93;
+      letter-spacing: -0.065em;
+    }
+    .gradient {
+      background: linear-gradient(90deg, #e0f2fe, #7dd3fc 38%, #c4b5fd 72%, #a7f3d0);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero p.lead {
+      max-width: 760px;
+      color: #cbd5e1;
+      font-size: clamp(1.04rem, 2vw, 1.28rem);
+      margin: 0 0 1.4rem;
+    }
+    .actions { display: flex; gap: 0.8rem; flex-wrap: wrap; margin-top: 1.45rem; }
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.78rem 1rem;
+      border-radius: 13px;
+      border: 1px solid var(--line);
+      color: var(--text);
+      font-weight: 750;
+      background: rgba(15, 23, 42, 0.8);
+      box-shadow: 0 12px 36px rgba(0,0,0,0.2);
+    }
+    .button.primary {
+      border-color: rgba(125, 211, 252, 0.45);
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.95), rgba(124, 58, 237, 0.92));
+      color: white;
+    }
+    .button:hover { text-decoration: none; transform: translateY(-1px); }
+
+    .hero-card {
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 26px;
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.92), rgba(15, 23, 42, 0.58));
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .terminal-bar {
+      display: flex;
+      gap: 0.45rem;
+      padding: 0.9rem 1rem;
+      border-bottom: 1px solid var(--line);
+      background: rgba(2, 6, 23, 0.55);
+    }
+    .dot { width: 10px; height: 10px; border-radius: 99px; }
+    .dot:nth-child(1) { background: #fb7185; }
+    .dot:nth-child(2) { background: #fbbf24; }
+    .dot:nth-child(3) { background: #34d399; }
+    .hero-card pre { margin: 0; border: 0; border-radius: 0; background: transparent; min-height: 370px; }
+    .hero-card .comment { color: #64748b; }
+    .hero-card .cmd { color: #7dd3fc; }
+    .hero-card .ok { color: #86efac; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.8rem;
+      margin-top: 2.15rem;
+    }
+    .stat {
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(15, 23, 42, 0.55);
+    }
+    .stat strong { display: block; font-size: 1.3rem; color: #f8fafc; }
+    .stat span { color: var(--muted); font-size: 0.88rem; }
+
+    section { padding: 4.1rem 0; border-top: 1px solid rgba(148, 163, 184, 0.1); }
+    .section-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.5rem; }
+    h2 { margin: 0; font-size: clamp(1.8rem, 4vw, 3rem); letter-spacing: -0.045em; line-height: 1.05; }
+    .section-head p, .muted { color: var(--muted); }
+    .section-head p { max-width: 680px; margin: 0; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 1.15rem;
+      background: rgba(15, 23, 42, 0.56);
+    }
+    .card h3 { margin: 0 0 0.55rem; letter-spacing: -0.025em; font-size: 1.12rem; }
+    .card p { margin: 0; color: var(--muted); }
+    .card ul, .card ol { color: var(--muted); padding-left: 1.25rem; margin: 0.55rem 0 0; }
+    .card li + li { margin-top: 0.38rem; }
+
+    .architecture {
+      margin-top: 1rem;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: #08101d;
+    }
+    .flow {
+      display: grid;
+      grid-template-columns: 1fr auto 1.15fr auto 1fr;
+      gap: 0.7rem;
+      align-items: stretch;
+    }
+    .node {
+      border: 1px solid rgba(125, 211, 252, 0.2);
+      border-radius: 18px;
+      padding: 0.9rem;
+      background: rgba(15, 23, 42, 0.85);
+      min-height: 128px;
+    }
+    .node strong { display: block; color: #e0f2fe; margin-bottom: 0.35rem; }
+    .node small { color: var(--muted); display: block; }
+    .arrow { align-self: center; color: var(--accent); font-size: 1.7rem; }
+    .subflow {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.7rem;
+      margin-top: 0.7rem;
+    }
+    .subflow .node { min-height: 94px; border-color: rgba(167, 139, 250, 0.22); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      overflow: hidden;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: rgba(15, 23, 42, 0.48);
+    }
+    th, td { padding: 0.85rem 0.95rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    th { color: #dbeafe; background: rgba(2, 6, 23, 0.42); font-size: 0.9rem; }
+    td { color: var(--muted); }
+    tr:last-child td { border-bottom: 0; }
+    td:first-child { color: #e0f2fe; font-weight: 650; white-space: nowrap; }
+
+    .steps { counter-reset: step; display: grid; gap: 0.8rem; }
+    .step {
+      counter-increment: step;
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      gap: 0.9rem;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(15, 23, 42, 0.5);
+    }
+    .step::before {
+      content: counter(step);
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      color: #04111f;
+      font-weight: 900;
+      background: linear-gradient(135deg, var(--accent), var(--accent-3));
+    }
+    .step h3 { margin: 0.05rem 0 0.25rem; font-size: 1rem; }
+    .step p { margin: 0; color: var(--muted); }
+    .step pre { margin: 0.7rem 0 0; }
+
+    .copy-wrap { position: relative; }
+    .copy-btn {
+      position: absolute;
+      top: 0.55rem;
+      right: 0.55rem;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 0.28rem 0.5rem;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.88);
+      cursor: pointer;
+      font-size: 0.78rem;
+    }
+    .copy-btn:hover { color: white; border-color: rgba(125, 211, 252, 0.5); }
+
+    .notice {
+      border: 1px solid rgba(251, 191, 36, 0.3);
+      background: rgba(251, 191, 36, 0.08);
+      color: #fde68a;
+      border-radius: 18px;
+      padding: 1rem;
+      margin: 1rem 0;
+    }
+    .notice strong { color: #fff7ed; }
+    .success {
+      border-color: rgba(52, 211, 153, 0.28);
+      background: rgba(52, 211, 153, 0.08);
+      color: #bbf7d0;
+    }
+    .danger {
+      border-color: rgba(251, 113, 133, 0.3);
+      background: rgba(251, 113, 133, 0.08);
+      color: #fecdd3;
+    }
+
+    .timeline { display: grid; gap: 0.75rem; }
+    .milestone {
+      display: grid;
+      grid-template-columns: 132px 1fr;
+      gap: 0.8rem;
+      align-items: start;
+      padding: 0.85rem 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .milestone:last-child { border-bottom: 0; }
+    .milestone .tag {
+      display: inline-flex;
+      width: fit-content;
+      border-radius: 999px;
+      padding: 0.2rem 0.55rem;
+      font-size: 0.78rem;
+      color: #bbf7d0;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      white-space: nowrap;
+    }
+    .milestone .tag.pending { color: #fde68a; background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.26); }
+    .milestone strong { display: block; }
+    .milestone span { color: var(--muted); }
+
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 2.2rem 0 3rem;
+      color: var(--muted);
+    }
+    .footer-inner { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+
+    @media (max-width: 940px) {
+      .hero-grid, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .flow { grid-template-columns: 1fr; }
+      .arrow { transform: rotate(90deg); justify-self: center; }
+      .subflow { grid-template-columns: 1fr; }
+      nav.links a:not(.repo-link) { display: none; }
+    }
+    @media (max-width: 560px) {
+      .hero { padding-top: 3.7rem; }
+      .stats { grid-template-columns: 1fr; }
+      .section-head { display: block; }
+      .section-head p { margin-top: 0.55rem; }
+      table { display: block; overflow-x: auto; }
+      .milestone { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      body { background: white; color: #111827; }
+      header.nav, .actions, .copy-btn { display: none; }
+      .card, .stat, .step, .hero-card, .architecture { background: white; color: #111827; box-shadow: none; }
+      .muted, .card p, td, .section-head p { color: #374151; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Shared Agent Brain">
+        <span class="brand-mark">B</span>
+        <span>Shared Agent Brain</span>
+      </a>
+      <nav class="links" aria-label="Navegação principal">
+        <a href="#arquitetura">Arquitetura</a>
+        <a href="#tools">Tools</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#deploy">Deploy</a>
+        <a href="#operacao">Operação</a>
+        <a class="repo-link" href="https://github.com/Personed/shared-agent-brain">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero" style="border-top: 0">
+      <div class="container hero-grid">
+        <div>
+          <span class="eyebrow"><span class="pulse"></span> MCP server leve para memória compartilhada de agentes</span>
+          <h1>Um segundo cérebro <span class="gradient">para todos os seus agentes de código.</span></h1>
+          <p class="lead">
+            Shared Agent Brain é um servidor MCP em Bun + SQLite que compartilha decisões, checkpoints,
+            locks, tasks, símbolos e mudanças de arquitetura entre Cursor, Devin, Claude, Grok, TALOS e outros clientes MCP.
+          </p>
+          <div class="actions">
+            <a class="button primary" href="#deploy">Deploy na Vertra</a>
+            <a class="button" href="https://github.com/Personed/shared-agent-brain">Ver repositório</a>
+            <a class="button" href="#quickstart">Rodar localmente</a>
+          </div>
+          <div class="stats" aria-label="Indicadores principais">
+            <div class="stat"><strong>&lt;100 MB</strong><span>budget estrito de RSS</span></div>
+            <div class="stat"><strong>61/61</strong><span>testes passando na validação final</span></div>
+            <div class="stat"><strong>100k</strong><span>símbolos no benchmark de carga</span></div>
+            <div class="stat"><strong>5 tools</strong><span>MCP core na v1</span></div>
+          </div>
+        </div>
+        <div class="hero-card" aria-label="Exemplo de terminal">
+          <div class="terminal-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+          <pre><code><span class="comment"># desenvolvimento local</span>
+<span class="cmd">$</span> bun install
+<span class="cmd">$</span> bun run dev
+
+<span class="comment"># validação</span>
+<span class="cmd">$</span> bun test
+<span class="ok">61 pass, 0 fail</span>
+
+<span class="comment"># gerar token de agente</span>
+<span class="cmd">$</span> bun run token:generate --agent cursor
+{
+  <span class="ok">"token"</span>: <span class="cmd">"mostrar-uma-vez"</span>,
+  <span class="ok">"hash"</span>: <span class="cmd">"configurar-na-vertra"</span>
+}
+
+<span class="comment"># produção</span>
+GET /healthz  <span class="ok">200 OK</span>
+GET /metrics  <span class="ok">rss, fila, lag, locks</span></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="problema">
+      <div class="container">
+        <div class="section-head">
+          <h2>Por que existe</h2>
+          <p>Ferramentas de IA isoladas perdem contexto entre sessões, repetim explicações e podem atropelar o trabalho umas das outras.</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <h3>Contexto fragmentado</h3>
+            <p>Cada agente mantém sua própria memória. Uma decisão tomada no Cursor não aparece para Devin ou Claude.</p>
+          </article>
+          <article class="card">
+            <h3>Colisões de trabalho</h3>
+            <p>Sem locks compartilhados, dois agentes podem editar o mesmo arquivo, símbolo ou task ao mesmo tempo.</p>
+          </article>
+          <article class="card">
+            <h3>Recomeço constante</h3>
+            <p>Sem checkpoints e decisões pesquisáveis, cada sessão precisa reconstruir o estado mental do projeto.</p>
+          </article>
+        </div>
+        <div class="notice success" style="margin-top: 1rem">
+          <strong>Solução:</strong> um serviço único, pequeno e auditável que responde “o que já foi decidido?”, “onde o último agente parou?”,
+          “quem está mexendo nisto?” e “quais símbolos/arquitetura mudaram?” antes da próxima ação.
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="container">
+        <div class="section-head">
+          <h2>Quickstart local</h2>
+          <p>Requisito: Bun 1.x. O serviço sobe com defaults seguros mesmo sem arquivo `.env`.</p>
+        </div>
+        <div class="grid-2">
+          <div class="card copy-wrap">
+            <button class="copy-btn" data-copy>copiar</button>
+            <h3>Instalar e executar</h3>
+            <pre><code>git clone https://github.com/Personed/shared-agent-brain.git
+cd shared-agent-brain
+bun install
+cp .env.example .env   # opcional
+bun run dev</code></pre>
+          </div>
+          <div class="card copy-wrap">
+            <button class="copy-btn" data-copy>copiar</button>
+            <h3>Validar</h3>
+            <pre><code>bun test
+bun run typecheck
+bun run check
+bun run test:load</code></pre>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top: 1rem">
+          <div class="card">
+            <h3>Endpoints locais</h3>
+            <ul>
+              <li><code>POST /mcp</code> — transporte MCP streamable HTTP, protegido por bearer token.</li>
+              <li><code>GET /healthz</code> — health check público para plataforma e containers.</li>
+              <li><code>GET /metrics</code> — memória, fila, lag de sync, deliveries e locks.</li>
+              <li><code>POST /webhooks/github</code> — webhook HMAC do GitHub, quando secret configurado.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Modo stdio</h3>
+            <p>Para clientes locais que exigem stdio, execute <code>bun run stdio</code>. Esse modo usa o banco local e não é uma ponte remota para produção.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="arquitetura">
+      <div class="container">
+        <div class="section-head">
+          <h2>Arquitetura</h2>
+          <p>Um processo Bun, um banco SQLite em WAL, fila interna limitada e integração assíncrona com GitHub.</p>
+        </div>
+        <div class="architecture" aria-label="Diagrama de arquitetura">
+          <div class="flow">
+            <div class="node">
+              <strong>Clientes MCP</strong>
+              <small>Cursor, Devin, Claude, Grok, TALOS</small>
+              <small>HTTP streamable ou shim stdio local</small>
+            </div>
+            <div class="arrow">→</div>
+            <div class="node">
+              <strong>Servidor MCP + domínio</strong>
+              <small>Auth bearer SHA-256, tools, token budgeting</small>
+              <small>Contexto, decisões, checkpoints, locks e tasks</small>
+            </div>
+            <div class="arrow">↔</div>
+            <div class="node">
+              <strong>SQLite WAL</strong>
+              <small>single-writer queue, read pool, FTS5</small>
+              <small>sqlite-vec opcional, backups VACUUM INTO</small>
+            </div>
+          </div>
+          <div class="subflow">
+            <div class="node">
+              <strong>GitHub webhook</strong>
+              <small>HMAC SHA-256, dedupe por delivery id, 202 rápido</small>
+            </div>
+            <div class="node">
+              <strong>Fila limitada</strong>
+              <small>backpressure 503, retry com backoff, drain no shutdown</small>
+            </div>
+            <div class="node">
+              <strong>Sync engine</strong>
+              <small>compare API, diff streaming, símbolos, architecture log</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-top: 1rem">
+          <article class="card">
+            <h3>Runtime</h3>
+            <p>Bun + TypeScript strict, validação de ambiente com Zod, logs JSON estruturados e Biome.</p>
+          </article>
+          <article class="card">
+            <h3>Storage</h3>
+            <p><code>bun:sqlite</code> com WAL, <code>synchronous=NORMAL</code>, <code>foreign_keys=ON</code>, <code>busy_timeout=5000</code> e transações <code>BEGIN IMMEDIATE</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Footprint</h3>
+            <p>Sem serviços externos obrigatórios. Embeddings usam provider remoto e ficam desligados por padrão para proteger memória.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="tools">
+      <div class="container">
+        <div class="section-head">
+          <h2>Tools MCP da v1</h2>
+          <p>As descrições das tools são escritas para consumo por agentes: quando chamar, o que esperar e quais invariantes existem.</p>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Tool</th><th>Para que serve</th><th>Retorno/contrato</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>get_project_context</code></td>
+              <td>Buscar um bundle compacto do projeto no início da sessão: decisões recentes, checkpoints, locks ativos, tasks abertas, mudanças de arquitetura e hits FTS para query opcional.</td>
+              <td>JSON estruturado + markdown renderizado, truncado dentro de <code>maxTokens</code> (default 2000).</td>
+            </tr>
+            <tr>
+              <td><code>remember_decision</code></td>
+              <td>Registrar decisão arquitetural ou técnica de forma append-only, com rationale, alternativas, tags, refs e supersession.</td>
+              <td>ID da decisão. Correções são novas decisões que substituem logicamente a anterior.</td>
+            </tr>
+            <tr>
+              <td><code>record_checkpoint</code></td>
+              <td>Registrar onde um agente parou, arquivos tocados, branch/commit e próximos passos.</td>
+              <td>ID do checkpoint e persistência no índice FTS.</td>
+            </tr>
+            <tr>
+              <td><code>get_active_locks</code></td>
+              <td>Consultar locks advisory não expirados por projeto e opcionalmente por target.</td>
+              <td>Lista com holder, target, task associada e expiração.</td>
+            </tr>
+            <tr>
+              <td><code>update_task_status</code></td>
+              <td>Transicionar tasks entre <code>todo</code>, <code>in_progress</code>, <code>blocked</code>, <code>review</code> e <code>done</code>, criando lock ao assumir trabalho.</td>
+              <td>Estado final, evento auditável e erro explícito se outro agente segura o lock.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="sync">
+      <div class="container">
+        <div class="section-head">
+          <h2>Sincronização com GitHub</h2>
+          <p>O índice se mantém atual por webhooks de push, com deduplicação, filtros e backpressure.</p>
+        </div>
+        <div class="steps">
+          <div class="step"><div><h3>Verificação</h3><p>Assinatura <code>X-Hub-Signature-256</code> validada sobre o raw body com HMAC SHA-256 e comparação constant-time.</p></div></div>
+          <div class="step"><div><h3>Filtragem fail-closed</h3><p>Somente eventos <code>push</code>, branch default e repositórios presentes em <code>REPO_ALLOWLIST</code>. Allowlist vazia ignora tudo.</p></div></div>
+          <div class="step"><div><h3>Enfileiramento</h3><p>Delivery id é gravado em <code>sync_deliveries</code>; redeliveries retornam duplicate. Fila limitada retorna <code>202</code> rápido ou <code>503</code> sob pressão.</p></div></div>
+          <div class="step"><div><h3>Processamento</h3><p>Compare API busca arquivos alterados; parser de unified diff trabalha com caps de tamanho e ignora binários/gerados.</p></div></div>
+          <div class="step"><div><h3>Indexação</h3><p>Símbolos top-level de TypeScript, JavaScript, Rust e Python são upserted/tombstoned; mudanças em paths de arquitetura alimentam o architecture log.</p></div></div>
+          <div class="step"><div><h3>Resiliência</h3><p>Falhas transitórias têm retry com backoff; deliveries falhos ficam visíveis em <code>/metrics</code> e podem ser redeliverados ou reconstruídos pelo reindex.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="search">
+      <div class="container">
+        <div class="section-head">
+          <h2>Busca e semântica</h2>
+          <p>FTS5 é o caminho padrão de produção; embeddings são opcionais, remotos e controlados por feature flag.</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <h3>FTS5 contentless</h3>
+            <p>Índice enxuto com metadados em <code>search_fts_map</code>, isolamento por projeto e ranking BM25 + recência.</p>
+          </article>
+          <article class="card">
+            <h3>Performance protegida</h3>
+            <p>Queries amplas limitam candidatos antes do enriquecimento para evitar custo linear em todo o corpus.</p>
+          </article>
+          <article class="card">
+            <h3>Embeddings opcionais</h3>
+            <p>Contratos com <code>sqlite-vec</code>, provider remoto OpenAI-compatible e benchmark híbrido existem. O wiring completo de ingestão/consulta está sendo finalizado em revisão antes da operação recomendada.</p>
+          </article>
+        </div>
+        <div class="notice">
+          <strong>Privacidade:</strong> quando embeddings remotos forem habilitados, trechos indexados podem sair do container para o provider configurado.
+          Mantenha <code>ENABLE_EMBEDDINGS=false</code> se o conteúdo não puder sair da infraestrutura.
+        </div>
+      </div>
+    </section>
+
+    <section id="dados">
+      <div class="container">
+        <div class="section-head">
+          <h2>Modelo de dados e durabilidade</h2>
+          <p>Schema pequeno, auditável e restaurável, com migrações SQL versionadas.</p>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Tabelas principais</h3>
+            <ul>
+              <li><code>projects</code>, <code>decisions</code>, <code>checkpoints</code></li>
+              <li><code>locks</code>, <code>tasks</code>, <code>task_events</code></li>
+              <li><code>files</code>, <code>symbols</code>, <code>architecture_log</code></li>
+              <li><code>sync_deliveries</code>, <code>commits_index</code>, <code>audit</code></li>
+              <li><code>search_fts</code> + <code>search_fts_map</code>; <code>search_vec</code> opcional</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>Integridade</h3>
+            <ul>
+              <li>Decisions append-only enforced por triggers SQLite.</li>
+              <li>Um lock ativo por target via índice parcial único.</li>
+              <li>Transações de escrita serializadas com rollback em erro.</li>
+              <li>Backup diário com <code>VACUUM INTO</code>, retenção de 7 cópias.</li>
+              <li>WAL checkpoint/truncate durante graceful shutdown.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="security">
+      <div class="container">
+        <div class="section-head">
+          <h2>Segurança</h2>
+          <p>O desenho evita persistir segredos e reduz blast radius de tokens vazados.</p>
+        </div>
+        <table>
+          <thead><tr><th>Controle</th><th>Implementação</th><th>Consequência operacional</th></tr></thead>
+          <tbody>
+            <tr><td>Tokens MCP</td><td>32 bytes aleatórios; apenas SHA-256 no servidor.</td><td>plaintext aparece uma vez no CLI; rotação adiciona hash novo antes de remover o antigo.</td></tr>
+            <tr><td>Webhook GitHub</td><td>HMAC SHA-256 do raw body, comparação constant-time.</td><td>secret só em env da Vertra e configuração do webhook.</td></tr>
+            <tr><td>Allowlist</td><td>fail-closed antes de qualquer chamada à API do GitHub.</td><td>configure explicitamente cada repositório sincronizado.</td></tr>
+            <tr><td>GitHub token</td><td>fine-grained PAT ou GitHub App com contents read-only.</td><td>o serviço nunca precisa de permissão de escrita no repositório.</td></tr>
+            <tr><td>Logs</td><td>JSON com redaction de chaves sensíveis; bodies não são logados.</td><td>erros de provider externo não incluem response body.</td></tr>
+            <tr><td>Backups</td><td>contêm memória do projeto no mesmo nível do banco principal.</td><td>proteja acesso ao file manager, snapshots e downloads.</td></tr>
+          </tbody>
+        </table>
+        <div class="notice">
+          <strong>Nota:</strong> <code>/healthz</code> e <code>/metrics</code> são públicos por design. Métricas expõem apenas contadores, memória, fila e lag — nunca tokens, decisões, símbolos ou conteúdo de arquivos.
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <div class="container">
+        <div class="section-head">
+          <h2>Benchmarks e validação</h2>
+          <p>Medições locais no dataset de 50k arquivos / 100k símbolos. Valores variam por máquina e conteúdo, mas ficaram dentro do budget.</p>
+        </div>
+        <table>
+          <thead><tr><th>Cenário</th><th>Resultado medido</th><th>Interpretação</th></tr></thead>
+          <tbody>
+            <tr><td>Suite automatizada</td><td>61/61 testes, 254 assertions</td><td>migrações, storage, MCP, sync, observability, embeddings contracts e performance reduzida.</td></tr>
+            <tr><td>RSS benchmark FTS</td><td>~72–73 MB após carga e queries amplas</td><td>abaixo do limite estrito de 100 MB, com headroom operacional.</td></tr>
+            <tr><td>Container smoke</td><td>~60 MB RSS em `/metrics`</td><td>container Docker respondeu `/healthz` e gerou backup local.</td></tr>
+            <tr><td>FTS query específica</td><td>p95 ~0.2 ms no contexto</td><td>consultas usuais são essencialmente instantâneas.</td></tr>
+            <tr><td>FTS query ampla</td><td>p95 ~57 ms no contexto; direct p95 ~85 ms</td><td>otimizada de ~285 ms para ficar abaixo do NFR de 150 ms.</td></tr>
+            <tr><td>Benchmark embeddings/contracts</td><td>RSS ~59.6 MB; vector p95 ~7.5 ms; hybrid p95 ~15.5 ms</td><td>medido no harness de contrato antes do wiring final de ingestão/consulta.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="deploy">
+      <div class="container">
+        <div class="section-head">
+          <h2>Deploy manual na Vertra Cloud</h2>
+          <p>Passo a passo operacional para subir o serviço usando sua conta. O caminho recomendado usa imagem Docker; o fallback usa ZIP/source Bun.</p>
+        </div>
+
+        <div class="notice">
+          <strong>Importante:</strong> a Vertra monta armazenamento persistente em <code>/app</code>. Use exatamente <code>DB_PATH=/app/brain.db</code> e <code>BACKUP_DIR=/app/backups</code>. Não configure <code>PORT</code> nem <code>HOST</code>.
+        </div>
+
+        <div class="steps">
+          <div class="step">
+            <div>
+              <h3>Prepare os segredos localmente</h3>
+              <p>No clone do repositório, gere um token por agente. Guarde o plaintext no cliente e copie somente o hash para a Vertra.</p>
+              <pre><code>bun install
+bun run token:generate --agent cursor
+bun run token:generate --agent devin
+openssl rand -hex 32   # GITHUB_WEBHOOK_SECRET</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <h3>Crie a imagem Docker</h3>
+              <p>Na Vertra, abra <strong>Docker images → Create image</strong>, selecione <code>Personed/shared-agent-brain</code>, branch <code>main</code>, e confirme o Dockerfile da raiz. Este caminho exige plano com suporte a imagens customizadas.</p>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <h3>Crie a aplicação</h3>
+              <p>Depois do build, escolha <strong>Create app from image</strong>. Configure memória <strong>512 MB ou mais</strong>, web publishing habilitado, porta <strong>80</strong> e um subdomínio.</p>
+            </div>
+          </div>
+          <div class="step copy-wrap">
+            <button class="copy-btn" data-copy>copiar env</button>
+            <div>
+              <h3>Configure variáveis de ambiente</h3>
+              <p>Substitua os valores entre <code>&lt;&gt;</code>. Para vários hashes/repos, separe por vírgula sem espaços.</p>
+              <pre><code>DB_PATH=/app/brain.db
+BACKUP_DIR=/app/backups
+LOG_LEVEL=info
+GITHUB_WEBHOOK_SECRET=&lt;random-32-byte-secret&gt;
+GITHUB_TOKEN=&lt;fine-grained-pat-contents-read&gt;
+AGENT_TOKEN_HASHES=&lt;hash-cursor&gt;,&lt;hash-devin&gt;
+REPO_ALLOWLIST=Personed/shared-agent-brain
+ENABLE_EMBEDDINGS=false</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <h3>Fallback sem imagem customizada</h3>
+              <p>Se o plano não tiver imagens Docker, faça upload de um ZIP do repositório como aplicação Bun. O arquivo <code>vertracloud.config</code> já preenche runtime Bun, memória 512 MB, <code>src/index.ts</code> e <code>bun run start</code>. O ZIP precisa ter os arquivos na raiz, sem pasta wrapper.</p>
+            </div>
+          </div>
+          <div class="step copy-wrap">
+            <button class="copy-btn" data-copy>copiar url</button>
+            <div>
+              <h3>Verifique o serviço</h3>
+              <p>Abra o health check público e depois métricas:</p>
+              <pre><code>https://&lt;subdomain&gt;.vertraweb.app/healthz
+https://&lt;subdomain&gt;.vertraweb.app/metrics</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <h3>Registre o webhook no GitHub</h3>
+              <p>Em <strong>Settings → Webhooks → Add webhook</strong> do repositório, use payload URL <code>https://&lt;subdomain&gt;.vertraweb.app/webhooks/github</code>, content type <code>application/json</code>, o mesmo <code>GITHUB_WEBHOOK_SECRET</code> e somente eventos <strong>push</strong>.</p>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <h3>Faça smoke test</h3>
+              <p>Empurre um commit pequeno para a branch default. Em até ~30 segundos, <code>/metrics</code> não deve acumular backlog nem novas deliveries falhas. Depois consulte um símbolo introduzido via <code>get_project_context</code>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="clientes">
+      <div class="container">
+        <div class="section-head">
+          <h2>Conectar clientes MCP</h2>
+          <p>O endpoint remoto é o streamable HTTP transport. Autenticação: bearer token plaintext do agente.</p>
+        </div>
+        <div class="grid-2">
+          <div class="card copy-wrap">
+            <button class="copy-btn" data-copy>copiar</button>
+            <h3>Endpoint e header</h3>
+            <pre><code>URL: https://&lt;subdomain&gt;.vertraweb.app/mcp
+Authorization: Bearer &lt;plaintext-agent-token&gt;</code></pre>
+          </div>
+          <div class="card copy-wrap">
+            <button class="copy-btn" data-copy>copiar</button>
+            <h3>Exemplo genérico de configuração</h3>
+            <pre><code>{
+  "mcpServers": {
+    "shared-agent-brain": {
+      "url": "https://&lt;subdomain&gt;.vertraweb.app/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;plaintext-agent-token&gt;"
+      }
+    }
+  }
+}</code></pre>
+          </div>
+        </div>
+        <div class="notice">
+          <strong>Clientes:</strong> Cursor, Claude, Devin e outros MCP clients variam no local exato da configuração. Use o formato nativo do cliente para MCP remoto/streamable HTTP e copie URL + header acima. Para desenvolvimento local, o shim é <code>bun run stdio</code>.
+        </div>
+      </div>
+    </section>
+
+    <section id="operacao">
+      <div class="container">
+        <div class="section-head">
+          <h2>Operação e runbook</h2>
+          <p>Resumo operacional; o runbook completo fica versionado no repositório.</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <h3>Backup e restore</h3>
+            <ol>
+              <li>Baixe o <code>brain-*.db</code> mais novo em <code>/app/backups</code> ou use snapshot da plataforma.</li>
+              <li>Pare a aplicação.</li>
+              <li>Substitua <code>/app/brain.db</code>; remova WAL/SHM obsoletos.</li>
+              <li>Suba e valide <code>/healthz</code>, <code>/metrics</code> e uma query MCP.</li>
+            </ol>
+          </article>
+          <article class="card">
+            <h3>Rotacionar tokens</h3>
+            <ol>
+              <li>Gere token novo com <code>bun run token:generate</code>.</li>
+              <li>Adicione o hash novo mantendo o antigo temporariamente.</li>
+              <li>Atualize clientes com plaintext novo.</li>
+              <li>Remova hash antigo e confirme <code>401</code> para ele.</li>
+            </ol>
+          </article>
+          <article class="card">
+            <h3>Reindexar</h3>
+            <ol>
+              <li>Faça backup antes.</li>
+              <li>Redeliver pushes recentes pelo histórico do webhook.</li>
+              <li>Para rebuild total, execute <code>bun run reindex owner/repo &lt;sha&gt;</code> com token e <code>DB_PATH</code> corretos.</li>
+            </ol>
+          </article>
+        </div>
+        <div class="card copy-wrap" style="margin-top: 1rem">
+          <button class="copy-btn" data-copy>copiar</button>
+          <h3>Comandos operacionais úteis</h3>
+          <pre><code># verificar integridade offline de um backup
+bun -e 'import { Database } from "bun:sqlite"; const db=new Database(process.argv[1],{readonly:true}); console.log(db.query("PRAGMA integrity_check").get()); db.close()' backup.db
+
+# rebuild de índice a partir do HEAD conhecido
+GITHUB_TOKEN=&lt;token&gt; DB_PATH=/app/brain.db bun run reindex Personed/shared-agent-brain &lt;head-sha&gt;</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="status">
+      <div class="container">
+        <div class="section-head">
+          <h2>Status do projeto</h2>
+          <p>Milestones 0–5 implementados e artefatos de deploy incluídos. As etapas restantes são operacionais na conta/plataforma.</p>
+        </div>
+        <div class="card timeline">
+          <div class="milestone"><span class="tag">concluído</span><div><strong>M0 Foundation</strong><span>Bun, TypeScript strict, Zod, logger, Biome, CI.</span></div></div>
+          <div class="milestone"><span class="tag">concluído</span><div><strong>M1 Storage</strong><span>SQLite WAL, migrations, schema, FTS, writer queue, backups.</span></div></div>
+          <div class="milestone"><span class="tag">concluído</span><div><strong>M2 MCP core</strong><span>HTTP streamable, stdio shim, auth e cinco tools principais.</span></div></div>
+          <div class="milestone"><span class="tag">concluído</span><div><strong>M3 GitHub sync</strong><span>webhook HMAC, fila, diffs, símbolos e architecture log.</span></div></div>
+          <div class="milestone"><span class="tag">concluído</span><div><strong>M4 Search</strong><span>FTS integrado, BM25+recência, sqlite-vec/provider contracts e benchmark.</span></div></div>
+          <div class="milestone"><span class="tag">concluído</span><div><strong>M5 Hardening</strong><span>load test, métricas, graceful shutdown, lock sweep, security review.</span></div></div>
+          <div class="milestone"><span class="tag pending">operacional</span><div><strong>M6 Deploy Vertra</strong><span>Dockerfile/config/runbook prontos; secrets, webhook, smoke e conexão de clientes dependem da conta do operador.</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="docs">
+      <div class="container">
+        <div class="section-head">
+          <h2>Documentação versionada</h2>
+          <p>Arquivos-fonte no repositório para leitura profunda e manutenção.</p>
+        </div>
+        <div class="grid-3">
+          <a class="card" href="https://github.com/Personed/shared-agent-brain/blob/main/docs/PRD.md"><h3>PRD</h3><p>Problema, goals, requisitos funcionais e riscos.</p></a>
+          <a class="card" href="https://github.com/Personed/shared-agent-brain/blob/main/docs/ARCHITECTURE.md"><h3>Arquitetura</h3><p>Diagrama, módulos, modelo de dados, fluxos e decisões.</p></a>
+          <a class="card" href="https://github.com/Personed/shared-agent-brain/blob/main/docs/DEPLOYMENT.md"><h3>Deploy/Runbook</h3><p>Vertra, secrets, webhook, smoke test, restore, rotação e reindex.</p></a>
+          <a class="card" href="https://github.com/Personed/shared-agent-brain/blob/main/docs/TASKS.md"><h3>Roadmap</h3><p>Checklist de milestones e backlog pós-v1.</p></a>
+          <a class="card" href="https://github.com/Personed/shared-agent-brain/blob/main/README.md"><h3>README</h3><p>Setup local, validação, tools e status.</p></a>
+          <a class="card" href="https://github.com/Personed/shared-agent-brain/actions"><h3>CI</h3><p>Pipeline de typecheck, lint, testes e validação contínua.</p></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>Shared Agent Brain</strong><br>
+        <span>Memória operacional compartilhada para agentes de código.</span>
+      </div>
+      <div>
+        <a href="https://github.com/Personed/shared-agent-brain">Repositório</a> ·
+        <a href="https://github.com/Personed/shared-agent-brain/issues">Issues</a> ·
+        <a href="#top">Voltar ao topo</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    for (const button of document.querySelectorAll('[data-copy]')) {
+      button.addEventListener('click', async () => {
+        const container = button.closest('.copy-wrap');
+        const code = container?.querySelector('pre')?.innerText ?? '';
+        try {
+          await navigator.clipboard.writeText(code);
+          const previous = button.textContent;
+          button.textContent = 'copiado';
+          setTimeout(() => { button.textContent = previous; }, 1400);
+        } catch {
+          button.textContent = 'selecione manualmente';
+        }
+      });
+    }
+  </script>
+</body>
+</html>
