@@ -113,12 +113,18 @@ export function deleteSearchEntry(db: Database, kind: string, refId: string) {
   return true;
 }
 
+type SearchCandidate = SearchEntry & {
+  rowid: number;
+  bm25Raw: number;
+  referenceTime: string | null;
+};
+
 export function searchIndex(db: Database, query: string, options: SearchOptions = {}): SearchHit[] {
   const limit = Math.max(1, Math.trunc(options.limit ?? 10));
+  const candidateLimit = Math.max(100, limit * 5);
   const recencyHalfLifeHours = Math.max(1, options.recencyHalfLifeHours ?? 24 * 7);
   const bm25Weight = options.bm25Weight ?? 0.75;
   const recencyWeight = options.recencyWeight ?? 0.25;
-  const now = new Date().toISOString();
   const filters: string[] = [];
   const params: (string | number)[] = [query];
   if (options.kind) {
@@ -129,73 +135,104 @@ export function searchIndex(db: Database, query: string, options: SearchOptions 
     filters.push("AND map.project_id = ?");
     params.push(options.projectId);
   }
-  params.push(now, recencyHalfLifeHours, bm25Weight, recencyWeight, limit);
-  return all<SearchHit>(
+  params.push(candidateLimit);
+
+  const candidates = all<SearchCandidate>(
     db,
-    `WITH hits AS (
+    `SELECT
+       candidates.rowid,
+       candidates.kind,
+       candidates.ref_id AS "refId",
+       candidates.project_id AS "projectId",
+       candidates.title,
+       candidates.body,
+       candidates."bm25Raw",
+       CASE candidates.kind
+         WHEN 'decision' THEN (
+           SELECT created_at FROM decisions
+           WHERE id = CAST(candidates.ref_id AS INTEGER) AND project_id = candidates.project_id
+         )
+         WHEN 'checkpoint' THEN (
+           SELECT created_at FROM checkpoints
+           WHERE id = CAST(candidates.ref_id AS INTEGER) AND project_id = candidates.project_id
+         )
+         WHEN 'architecture' THEN (
+           SELECT created_at FROM architecture_log
+           WHERE id = CAST(candidates.ref_id AS INTEGER) AND project_id = candidates.project_id
+         )
+         WHEN 'symbol' THEN (
+           SELECT commits_index.indexed_at
+           FROM symbols
+           JOIN files ON files.id = symbols.file_id
+           LEFT JOIN commits_index
+             ON commits_index.project_id = files.project_id
+            AND commits_index.sha = symbols.last_sha
+           WHERE symbols.id = CAST(candidates.ref_id AS INTEGER)
+         )
+       END AS "referenceTime"
+     FROM (
        SELECT
          map.rowid,
          map.kind,
-         map.ref_id AS "refId",
-         map.project_id AS "projectId",
+         map.ref_id,
+         map.project_id,
          map.title,
          map.body,
-         bm25(search_fts) AS "bm25Score",
-         CASE map.kind
-           WHEN 'decision' THEN (
-             SELECT created_at FROM decisions
-             WHERE id = CAST(map.ref_id AS INTEGER) AND project_id = map.project_id
-           )
-           WHEN 'checkpoint' THEN (
-             SELECT created_at FROM checkpoints
-             WHERE id = CAST(map.ref_id AS INTEGER) AND project_id = map.project_id
-           )
-           WHEN 'architecture' THEN (
-             SELECT created_at FROM architecture_log
-             WHERE id = CAST(map.ref_id AS INTEGER) AND project_id = map.project_id
-           )
-           WHEN 'symbol' THEN (
-             SELECT commits_index.indexed_at
-             FROM symbols
-             JOIN files ON files.id = symbols.file_id
-             LEFT JOIN commits_index
-               ON commits_index.project_id = files.project_id
-              AND commits_index.sha = symbols.last_sha
-             WHERE symbols.id = CAST(map.ref_id AS INTEGER)
-           )
-         END AS "referenceTime"
+         search_fts.rank AS "bm25Raw"
        FROM search_fts
        JOIN search_fts_map AS map ON map.rowid = search_fts.rowid
        WHERE search_fts MATCH ? ${filters.join(" ")}
-     ), scored AS (
-       SELECT
-         hits.*,
-         CASE
-           WHEN MAX("bm25Score") OVER () = MIN("bm25Score") OVER () THEN 0.5
-           ELSE (MAX("bm25Score") OVER () - "bm25Score") /
-                (MAX("bm25Score") OVER () - MIN("bm25Score") OVER ())
-         END AS "bm25Relevance",
-         COALESCE(
-           exp(-max((julianday(?) - julianday("referenceTime")) * 24.0, 0.0) / ?),
-           0.5
-         ) AS "recencyScore"
-       FROM hits
-     )
-     SELECT
-       kind,
-       "refId",
-       "projectId",
-       title,
-       body,
-       (? * "bm25Relevance" + ? * "recencyScore") AS score,
-       "bm25Score",
-       "recencyScore",
-       "referenceTime"
-     FROM scored
-     ORDER BY score DESC, "referenceTime" DESC, rowid DESC
-     LIMIT ?`,
+       ORDER BY search_fts.rank ASC
+       LIMIT ?
+     ) AS candidates
+     ORDER BY candidates."bm25Raw" ASC, candidates.rowid DESC`,
     params,
   );
+
+  const rawScores = candidates.map((candidate) => candidate.bm25Raw);
+  const minBm25 = Math.min(...rawScores);
+  const maxBm25 = Math.max(...rawScores);
+  const referenceNowMs = Date.now();
+
+  return candidates
+    .map((candidate) => {
+      const bm25Score =
+        maxBm25 === minBm25 ? 0.5 : (maxBm25 - candidate.bm25Raw) / (maxBm25 - minBm25);
+      const referenceMs = candidate.referenceTime
+        ? Date.parse(candidate.referenceTime)
+        : Number.NaN;
+      const ageHours = Number.isFinite(referenceMs)
+        ? Math.max(0, (referenceNowMs - referenceMs) / 3_600_000)
+        : Number.NaN;
+      const recencyScore = Number.isFinite(ageHours)
+        ? Math.exp(-ageHours / recencyHalfLifeHours)
+        : 0.5;
+      return {
+        kind: candidate.kind,
+        refId: candidate.refId,
+        projectId: candidate.projectId,
+        title: candidate.title,
+        body: candidate.body,
+        score: bm25Weight * bm25Score + recencyWeight * recencyScore,
+        bm25Score,
+        recencyScore,
+        referenceTime: candidate.referenceTime,
+        rowid: candidate.rowid,
+      };
+    })
+    .sort((left, right) => {
+      if (right.score !== left.score) {
+        return right.score - left.score;
+      }
+      const leftTime = left.referenceTime ? Date.parse(left.referenceTime) : 0;
+      const rightTime = right.referenceTime ? Date.parse(right.referenceTime) : 0;
+      if (rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      return right.rowid - left.rowid;
+    })
+    .slice(0, limit)
+    .map(({ rowid: _rowid, ...hit }) => hit);
 }
 
 export function syncSearchEntries(db: Database, kind: string, entries: SearchEntry[]) {
