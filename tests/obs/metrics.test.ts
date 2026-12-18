@@ -52,6 +52,7 @@ test("metrics handler reports memory, queue, sync lag, deliveries, and locks", a
     brain,
     now: () => now,
     startedAtMs: now - 12_000,
+    rssWarningBytes: Number.MAX_SAFE_INTEGER,
     syncEngine: {
       stats: () => ({ depth: 2, active: 1, size: 3, capacity: 100 }),
     },
