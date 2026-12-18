@@ -80,11 +80,31 @@ describe("sqlite-vec index", () => {
       },
       options,
     );
-    const rows = all(db, "SELECT rowid FROM search_vec WHERE kind = 'symbol' AND ref_id = '1'");
-    expect(rows).toHaveLength(1);
+    upsertVectorEntry(
+      db,
+      {
+        rowid: 4,
+        kind: "symbol",
+        refId: "1",
+        projectId: 11,
+        embedding: [1, 0],
+      },
+      options,
+    );
+    const rows = all(
+      db,
+      "SELECT rowid, project_id AS projectId FROM search_vec WHERE kind = 'symbol' AND ref_id = '1' ORDER BY project_id",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.projectId)).toEqual([10, 11]);
 
-    expect(deleteVectorEntry(db, "symbol", "1", options)).toBe(true);
-    expect(deleteVectorEntry(db, "symbol", "missing", options)).toBe(false);
+    expect(deleteVectorEntry(db, "symbol", "1", 10, options)).toBe(true);
+    expect(deleteVectorEntry(db, "symbol", "missing", 10, options)).toBe(false);
+    const remaining = all(
+      db,
+      "SELECT project_id AS projectId FROM search_vec WHERE kind = 'symbol' AND ref_id = '1'",
+    );
+    expect(remaining).toEqual([{ projectId: 11 }]);
   });
 
   test("is inert when disabled and rejects dimension mismatch", () => {

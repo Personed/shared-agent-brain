@@ -114,6 +114,60 @@ test("get_project_context scopes FTS hits to the requested project", async () =>
   );
 });
 
+test("MCP tools write and query hybrid embeddings when configured", async () => {
+  await client.close();
+  server.stop(true);
+  const embedding = {
+    dimensions: 2,
+    provider: {
+      model: "contract-embedding-model",
+      dimensions: 2,
+      embed: async (texts: string[]) => texts.map(() => [1, 0]),
+    },
+  };
+  server = startHttpServer({
+    brain,
+    tokenHashes: [sha256Hex(token)],
+    embedding,
+    port: 0,
+    hostname: "127.0.0.1",
+  });
+  client = new Client({ name: "contract-embedding-client", version: "0.1.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.port}/mcp`), {
+      requestInit: {
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+      },
+    }),
+  );
+
+  await client.callTool({
+    name: "remember_decision",
+    arguments: {
+      project: "embedding-contract-project",
+      title: "Semantic memory decision",
+      decision: "semantic memory uses remote vectors",
+      rationale: "contract coverage",
+      agent: "contract-agent",
+    },
+  });
+
+  const context = await client.callTool({
+    name: "get_project_context",
+    arguments: {
+      project: "embedding-contract-project",
+      query: "zzzzwithoutftsmatch",
+    },
+  });
+  const results = (context.structuredContent as { search_results?: Array<Record<string, unknown>> })
+    .search_results;
+  expect(results?.length).toBeGreaterThan(0);
+  expect(results?.[0]).toMatchObject({ kind: "decision", ftsScore: null });
+  expect(results?.[0]?.vectorScore).toBe(1);
+});
+
 test("calls each core tool through MCP and returns structured contract payloads", async () => {
   const decision = await client.callTool({
     name: "remember_decision",

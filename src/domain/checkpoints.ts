@@ -1,5 +1,6 @@
 import type { BrainDatabase } from "../db/client";
 import { BrainRepository } from "../db/repository";
+import type { EmbeddingRuntime } from "./embeddings";
 
 export interface RecordCheckpointInput {
   project: string;
@@ -11,8 +12,12 @@ export interface RecordCheckpointInput {
   commit?: string | undefined;
 }
 
-export async function recordCheckpoint(brain: BrainDatabase, input: RecordCheckpointInput) {
-  const repository = new BrainRepository(brain);
+export async function recordCheckpoint(
+  brain: BrainDatabase,
+  input: RecordCheckpointInput,
+  embedding?: EmbeddingRuntime,
+) {
+  const repository = new BrainRepository(brain, embedding);
   const project = await repository.ensureProject(input.project);
   const checkpointId = await repository.addCheckpoint({
     projectId: project.id,

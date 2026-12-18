@@ -1,5 +1,7 @@
 import { type BrainDatabase, all, get } from "../db/client";
+import { type HybridSearchHit, hybridSearchIndex } from "../db/hybrid";
 import { type SearchHit, searchIndex } from "../db/search";
+import { type EmbeddingRuntime, embedTextsSafely, vectorOptions } from "./embeddings";
 
 export interface ProjectContextInput {
   project: string;
@@ -22,7 +24,7 @@ type ContextBundle = {
   active_locks: unknown[];
   open_tasks: unknown[];
   architecture_log: unknown[];
-  search_results: SearchHit[];
+  search_results: (SearchHit | HybridSearchHit)[];
   markdown: string;
 };
 
@@ -32,7 +34,9 @@ const CHARS_PER_TOKEN = 4;
 export async function getProjectContext(
   brain: BrainDatabase,
   input: ProjectContextInput,
+  embedding?: EmbeddingRuntime,
 ): Promise<ContextBundle> {
+  const [queryEmbedding] = input.query ? await embedTextsSafely(embedding, [input.query]) : [null];
   return brain.read((db) => {
     const project = get<ProjectRow>(db, "SELECT * FROM projects WHERE slug = ?", [input.project]);
     if (!project) {
@@ -80,7 +84,13 @@ export async function getProjectContext(
         )
       : [];
     const searchResults = input.query
-      ? searchIndex(db, input.query, { projectId: project.id, limit: 10 })
+      ? queryEmbedding && embedding
+        ? hybridSearchIndex(db, input.query, queryEmbedding, {
+            ...vectorOptions(embedding),
+            projectId: project.id,
+            limit: 10,
+          })
+        : searchIndex(db, input.query, { projectId: project.id, limit: 10 })
       : [];
 
     const bundle = {

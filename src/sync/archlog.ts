@@ -28,20 +28,14 @@ export async function writeArchitectureLogs(options: {
   changes: DiffFileChange[];
   patterns?: RegExp[];
 }): Promise<number[]> {
-  const ids: number[] = [];
-  for (const change of options.changes) {
-    if (!isArchitecturePath(change.path, options.patterns)) {
-      continue;
-    }
-    ids.push(
-      await options.repository.addArchitectureLog({
-        projectId: options.projectId,
-        sha: options.sha,
-        path: change.path,
-        change: change.change as DiffChangeType,
-        summary: summarizeArchitectureChange(change),
-      }),
-    );
-  }
-  return ids;
+  const inputs = options.changes
+    .filter((change) => isArchitecturePath(change.path, options.patterns))
+    .map((change) => ({
+      projectId: options.projectId,
+      sha: options.sha,
+      path: change.path,
+      change: change.change as DiffChangeType,
+      summary: summarizeArchitectureChange(change),
+    }));
+  return options.repository.addArchitectureLogs(inputs);
 }

@@ -2,9 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import type { BrainDatabase } from "../../db/client";
 import { recordCheckpoint } from "../../domain/checkpoints";
+import type { EmbeddingRuntime } from "../../domain/embeddings";
 import { jsonToolResult } from "./result";
 
-export function registerRecordCheckpointTool(server: McpServer, brain: BrainDatabase) {
+export function registerRecordCheckpointTool(
+  server: McpServer,
+  brain: BrainDatabase,
+  embedding?: EmbeddingRuntime,
+) {
   server.registerTool(
     "record_checkpoint",
     {
@@ -28,6 +33,6 @@ export function registerRecordCheckpointTool(server: McpServer, brain: BrainData
         project: z.string(),
       },
     },
-    async (input) => jsonToolResult(await recordCheckpoint(brain, input)),
+    async (input) => jsonToolResult(await recordCheckpoint(brain, input, embedding)),
   );
 }

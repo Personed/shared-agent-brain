@@ -59,7 +59,11 @@ export function createRemoteEmbeddingProvider(
             authorization: `Bearer ${options.apiKey}`,
             "content-type": "application/json",
           },
-          body: JSON.stringify({ model, input: batch }),
+          body: JSON.stringify({
+            model,
+            input: batch,
+            ...(options.dimensions ? { dimensions: options.dimensions } : {}),
+          }),
           signal: AbortSignal.timeout(timeoutMs),
         });
         if (!response.ok) {

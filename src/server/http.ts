@@ -1,5 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { BrainDatabase } from "../db/client";
+import type { EmbeddingRuntime } from "../domain/embeddings";
 import { createBrainMcpServer } from "../mcp/server";
 import { isRequestAuthorized } from "./auth";
 
@@ -13,6 +14,7 @@ export interface BrainHttpOptions {
   brain: BrainDatabase;
   tokenHashes: string[];
   additionalRoutes?: AdditionalRoute[] | undefined;
+  embedding?: EmbeddingRuntime | undefined;
 }
 
 export function createHttpHandler(options: BrainHttpOptions) {
@@ -56,7 +58,7 @@ export function createHttpHandler(options: BrainHttpOptions) {
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,
     });
-    const server = createBrainMcpServer(options.brain);
+    const server = createBrainMcpServer(options.brain, options.embedding);
     await server.connect(transport);
     return transport.handleRequest(request);
   };

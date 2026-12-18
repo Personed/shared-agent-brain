@@ -158,7 +158,7 @@ Task state machine: todo -> in_progress -> review -> done; in_progress <-> block
 | MCP and HTTP overhead | 10 MB |
 | Headroom | 35 MB |
 
-Embeddings are off by default. When enabled, the embedding provider is remote (no local model) to avoid memory growth. Tree-sitter WASM was evaluated for symbol extraction and rejected for v1: initializing its runtime plus all four required grammars pushed a full HTTP-server process above the strict 100 MB RSS budget in local measurement, while the heuristic parser keeps steady-state RSS near 53-61 MB in the 50k-file benchmark/container smoke.
+Embeddings are off by default. When enabled, the embedding provider is remote (no local model) to avoid memory growth; indexed decision/checkpoint/architecture/symbol text leaves the service for that provider. Runtime provider failures fall back to FTS, and embedding generation is capped per write and batched to bound memory. Tree-sitter WASM was evaluated for symbol extraction and rejected for v1: initializing its runtime plus all four required grammars pushed a full HTTP-server process above the strict 100 MB RSS budget in local measurement, while the heuristic parser keeps steady-state RSS near 53-61 MB in the 50k-file benchmark/container smoke.
 
 ## 8. Security
 
@@ -173,7 +173,7 @@ Embeddings are off by default. When enabled, the embedding provider is remote (n
 - Dockerfile based on oven/bun:1-slim, non-root user, HEALTHCHECK on /healthz for container validation. Vertra currently ignores HEALTHCHECK/USER and runs the app unprivileged itself.
 - Vertra persistent application disk mounted at /app (DB_PATH=/app/brain.db, BACKUP_DIR=/app/backups). Current Vertra docs do not support a separate /data volume for custom images.
 - Single replica (SQLite is single-writer); web publishing uses at least 512 MB memory and injected PORT/HOST.
-- Environment: DB_PATH, BACKUP_DIR, GITHUB_WEBHOOK_SECRET, GITHUB_TOKEN, AGENT_TOKEN_HASHES, REPO_ALLOWLIST, ENABLE_EMBEDDINGS, LOG_LEVEL.
+- Environment: DB_PATH, BACKUP_DIR, GITHUB_WEBHOOK_SECRET, GITHUB_TOKEN, AGENT_TOKEN_HASHES, REPO_ALLOWLIST, ENABLE_EMBEDDINGS, EMBEDDING_API_KEY, EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_BASE_URL, EMBEDDING_TIMEOUT_MS, EMBEDDING_BATCH_SIZE, EMBEDDING_MAX_INPUT_CHARS, LOG_LEVEL.
 - Public HTTPS endpoint for /mcp, /webhooks/github, /healthz, and /metrics.
 
 ## 10. Testing Strategy

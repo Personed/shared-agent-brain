@@ -2,9 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import type { BrainDatabase } from "../../db/client";
 import { getProjectContext } from "../../domain/context";
+import type { EmbeddingRuntime } from "../../domain/embeddings";
 import { jsonToolResult } from "./result";
 
-export function registerGetProjectContextTool(server: McpServer, brain: BrainDatabase) {
+export function registerGetProjectContextTool(
+  server: McpServer,
+  brain: BrainDatabase,
+  embedding?: EmbeddingRuntime,
+) {
   server.registerTool(
     "get_project_context",
     {
@@ -44,12 +49,16 @@ export function registerGetProjectContextTool(server: McpServer, brain: BrainDat
     },
     async (input) =>
       jsonToolResult(
-        await getProjectContext(brain, {
-          project: input.project,
-          scope: input.scope,
-          query: input.query,
-          maxTokens: input.max_tokens,
-        }),
+        await getProjectContext(
+          brain,
+          {
+            project: input.project,
+            scope: input.scope,
+            query: input.query,
+            maxTokens: input.max_tokens,
+          },
+          embedding,
+        ),
       ),
   );
 }

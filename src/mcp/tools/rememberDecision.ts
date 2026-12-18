@@ -2,9 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import type { BrainDatabase } from "../../db/client";
 import { rememberDecision } from "../../domain/decisions";
+import type { EmbeddingRuntime } from "../../domain/embeddings";
 import { jsonToolResult } from "./result";
 
-export function registerRememberDecisionTool(server: McpServer, brain: BrainDatabase) {
+export function registerRememberDecisionTool(
+  server: McpServer,
+  brain: BrainDatabase,
+  embedding?: EmbeddingRuntime,
+) {
   server.registerTool(
     "remember_decision",
     {
@@ -36,6 +41,6 @@ export function registerRememberDecisionTool(server: McpServer, brain: BrainData
         supersedes_id: z.number().int().positive().nullable(),
       },
     },
-    async (input) => jsonToolResult(await rememberDecision(brain, input)),
+    async (input) => jsonToolResult(await rememberDecision(brain, input, embedding)),
   );
 }

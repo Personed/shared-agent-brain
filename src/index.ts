@@ -2,7 +2,9 @@ import { loadConfig } from "./config";
 import { startBackupJob } from "./db/backup";
 import { BrainDatabase } from "./db/client";
 import { applyMigrations } from "./db/migrations";
+import { BrainRepository } from "./db/repository";
 import { ensureVectorIndex } from "./db/vec";
+import { createEmbeddingRuntime, vectorOptions } from "./domain/embeddings";
 import { createLogger, newRequestId } from "./obs/log";
 import { startMemoryMonitor } from "./obs/metrics";
 import { createObservabilityRoutes } from "./obs/routes";
@@ -17,11 +19,23 @@ const logger = createLogger({ level: config.logLevel });
 const brain = new BrainDatabase({ path: config.dbPath });
 
 await brain.migrate(applyMigrations);
-if (config.enableEmbeddings) {
+const embedding = createEmbeddingRuntime({
+  enabled: config.enableEmbeddings,
+  apiKey: config.embeddingApiKey,
+  model: config.embeddingModel,
+  dimensions: config.embeddingDimensions,
+  baseUrl: config.embeddingBaseUrl,
+  timeoutMs: config.embeddingTimeoutMs,
+  batchSize: config.embeddingBatchSize,
+  maxInputChars: config.embeddingMaxInputChars,
+  logger: logger.child({ component: "embeddings" }),
+});
+if (embedding) {
   await brain.writeTransaction((db) => {
-    ensureVectorIndex(db, { enabled: true });
+    ensureVectorIndex(db, vectorOptions(embedding));
   });
 }
+const repository = new BrainRepository(brain, embedding);
 
 const additionalRoutes: AdditionalRoute[] = [];
 let syncEngine: GitHubSyncEngine | undefined;
@@ -29,6 +43,7 @@ let syncEngine: GitHubSyncEngine | undefined;
 if (config.githubWebhookSecret) {
   syncEngine = new GitHubSyncEngine({
     brain,
+    repository,
     github: new GitHubClient({ token: config.githubToken }),
     repoAllowlist: config.repoAllowlist,
     logger: logger.child({ component: "github-sync" }),
@@ -57,6 +72,7 @@ const server = startHttpServer({
   brain,
   tokenHashes: config.agentTokenHashes,
   additionalRoutes,
+  embedding,
   port: config.port,
 });
 
