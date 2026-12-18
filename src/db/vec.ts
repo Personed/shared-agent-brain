@@ -24,6 +24,12 @@ export interface VectorSearchHit {
   distance: number;
 }
 
+export interface VectorSearchOptions extends VectorIndexOptions {
+  kind?: string | undefined;
+  projectId?: number | undefined;
+  limit?: number | undefined;
+}
+
 const DEFAULT_DIMENSIONS = 1536;
 const loadedConnections = new WeakSet<Database>();
 
@@ -94,7 +100,7 @@ export function deleteVectorEntry(
 export function searchVectorIndex(
   db: Database,
   embedding: number[] | Float32Array,
-  options: VectorIndexOptions & { kind?: string; projectId?: number; limit?: number } = {},
+  options: VectorSearchOptions = {},
 ): VectorSearchHit[] {
   if (!ensureVectorIndex(db, options)) {
     return [];
