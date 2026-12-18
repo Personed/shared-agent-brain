@@ -79,6 +79,41 @@ test("lists the five core tools with input schemas and agent-oriented descriptio
   );
 });
 
+test("get_project_context scopes FTS hits to the requested project", async () => {
+  await client.callTool({
+    name: "remember_decision",
+    arguments: {
+      project: "other-project",
+      title: "Other project decision",
+      decision: "uniquecrossprojectsearchterm must not leak",
+      rationale: "project isolation",
+      agent: "contract-agent",
+    },
+  });
+
+  await client.callTool({
+    name: "remember_decision",
+    arguments: {
+      project: "contract-project",
+      title: "Target project decision",
+      decision: "ordinary local decision",
+      rationale: "target project exists",
+      agent: "contract-agent",
+    },
+  });
+
+  const context = await client.callTool({
+    name: "get_project_context",
+    arguments: {
+      project: "contract-project",
+      query: "uniquecrossprojectsearchterm",
+    },
+  });
+  expect((context.structuredContent as { search_results?: unknown[] }).search_results).toHaveLength(
+    0,
+  );
+});
+
 test("calls each core tool through MCP and returns structured contract payloads", async () => {
   const decision = await client.callTool({
     name: "remember_decision",

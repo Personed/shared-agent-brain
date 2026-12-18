@@ -35,18 +35,18 @@ Status key: [ ] todo, [~] in progress, [x] done
 
 ## Milestone 3: GitHub Sync Engine (Week 3-5)
 
-- [ ] T3.1 Webhook endpoint /webhooks/github with X-Hub-Signature-256 verification
-- [ ] T3.2 Delivery id dedupe in sync_deliveries
-- [ ] T3.3 Repo allowlist and default-branch filter
-- [ ] T3.4 Bounded in-process queue with backpressure and 202 response
-- [ ] T3.5 GitHub REST client: compare endpoint and file contents at sha, with rate-limit handling
-- [ ] T3.6 Streaming unified diff parser with size and binary caps
-- [ ] T3.7 Symbol extraction for TypeScript and JavaScript first
-- [ ] T3.8 Symbol extraction for Rust and Python
-- [ ] T3.9 Symbol diff: upsert and tombstone per file
-- [ ] T3.10 Architecture log: path pattern config and writer
-- [ ] T3.11 Retry with backoff and failed-delivery status
-- [ ] T3.12 Replay tool for recorded webhook payloads (test fixtures)
+- [x] T3.1 Webhook endpoint /webhooks/github with X-Hub-Signature-256 verification
+- [x] T3.2 Delivery id dedupe in sync_deliveries
+- [x] T3.3 Repo allowlist and default-branch filter
+- [x] T3.4 Bounded in-process queue with backpressure and 202 response
+- [x] T3.5 GitHub REST client: compare endpoint and file contents at sha, with rate-limit handling
+- [x] T3.6 Streaming unified diff parser with size and binary caps
+- [x] T3.7 Symbol extraction for TypeScript and JavaScript first
+- [x] T3.8 Symbol extraction for Rust and Python
+- [x] T3.9 Symbol diff: upsert and tombstone per file
+- [x] T3.10 Architecture log: path pattern config and writer
+- [x] T3.11 Retry with backoff and failed-delivery status
+- [x] T3.12 Replay tool for recorded webhook payloads (test fixtures)
 
 ## Milestone 4: Search and Semantics (Week 5-6)
 

@@ -79,7 +79,9 @@ export async function getProjectContext(
           [project.id, architectureCutoff],
         )
       : [];
-    const searchResults = input.query ? searchIndex(db, input.query, { limit: 10 }) : [];
+    const searchResults = input.query
+      ? searchIndex(db, input.query, { projectId: project.id, limit: 10 })
+      : [];
 
     const bundle = {
       project,

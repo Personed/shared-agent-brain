@@ -4,6 +4,7 @@ import { all, get, run } from "./client";
 export interface SearchEntry {
   kind: string;
   refId: string;
+  projectId: number;
   title: string;
   body: string;
 }
@@ -16,6 +17,7 @@ type SearchMapRow = {
   rowid: number;
   kind: string;
   ref_id: string;
+  project_id: number | null;
   title: string;
   body: string;
 };
@@ -29,6 +31,7 @@ export function ensureSearchIndex(db: Database) {
       kind TEXT NOT NULL,
       ref_id TEXT NOT NULL,
       rowid INTEGER NOT NULL UNIQUE,
+      project_id INTEGER,
       title TEXT NOT NULL,
       body TEXT NOT NULL,
       PRIMARY KEY (kind, ref_id)
@@ -40,7 +43,7 @@ export function upsertSearchEntry(db: Database, entry: SearchEntry) {
   ensureSearchIndex(db);
   const existing = get<SearchMapRow>(
     db,
-    "SELECT rowid, kind, ref_id, title, body FROM search_fts_map WHERE kind = ? AND ref_id = ?",
+    "SELECT rowid, kind, ref_id, project_id, title, body FROM search_fts_map WHERE kind = ? AND ref_id = ?",
     [entry.kind, entry.refId],
   );
 
@@ -57,12 +60,11 @@ export function upsertSearchEntry(db: Database, entry: SearchEntry) {
       entry.title,
       entry.body,
     ]);
-    run(db, "UPDATE search_fts_map SET title = ?, body = ? WHERE kind = ? AND ref_id = ?", [
-      entry.title,
-      entry.body,
-      entry.kind,
-      entry.refId,
-    ]);
+    run(
+      db,
+      "UPDATE search_fts_map SET project_id = ?, title = ?, body = ? WHERE kind = ? AND ref_id = ?",
+      [entry.projectId, entry.title, entry.body, entry.kind, entry.refId],
+    );
     return existing.rowid;
   }
 
@@ -72,13 +74,11 @@ export function upsertSearchEntry(db: Database, entry: SearchEntry) {
     [entry.kind, entry.refId, entry.title, entry.body],
   );
   const rowid = Number(inserted.lastInsertRowid);
-  run(db, "INSERT INTO search_fts_map(kind, ref_id, rowid, title, body) VALUES (?, ?, ?, ?, ?)", [
-    entry.kind,
-    entry.refId,
-    rowid,
-    entry.title,
-    entry.body,
-  ]);
+  run(
+    db,
+    "INSERT INTO search_fts_map(kind, ref_id, rowid, project_id, title, body) VALUES (?, ?, ?, ?, ?, ?)",
+    [entry.kind, entry.refId, rowid, entry.projectId, entry.title, entry.body],
+  );
   return rowid;
 }
 
@@ -86,7 +86,7 @@ export function deleteSearchEntry(db: Database, kind: string, refId: string) {
   ensureSearchIndex(db);
   const existing = get<SearchMapRow>(
     db,
-    "SELECT rowid, kind, ref_id, title, body FROM search_fts_map WHERE kind = ? AND ref_id = ?",
+    "SELECT rowid, kind, ref_id, project_id, title, body FROM search_fts_map WHERE kind = ? AND ref_id = ?",
     [kind, refId],
   );
   if (!existing) {
@@ -104,17 +104,26 @@ export function deleteSearchEntry(db: Database, kind: string, refId: string) {
 export function searchIndex(
   db: Database,
   query: string,
-  options: { kind?: string; limit?: number } = {},
+  options: { kind?: string; projectId?: number; limit?: number } = {},
 ): SearchHit[] {
   const limit = Math.max(1, Math.trunc(options.limit ?? 10));
-  const kindFilter = options.kind ? "AND map.kind = ?" : "";
-  const params = options.kind ? [query, options.kind, limit] : [query, limit];
+  const filters: string[] = [];
+  const params: (string | number)[] = [query];
+  if (options.kind) {
+    filters.push("AND map.kind = ?");
+    params.push(options.kind);
+  }
+  if (options.projectId !== undefined) {
+    filters.push("AND map.project_id = ?");
+    params.push(options.projectId);
+  }
+  params.push(limit);
   return all<SearchHit>(
     db,
-    `SELECT map.kind, map.ref_id AS refId, map.title, map.body, bm25(search_fts) AS score
+    `SELECT map.kind, map.ref_id AS refId, map.project_id AS projectId, map.title, map.body, bm25(search_fts) AS score
      FROM search_fts
      JOIN search_fts_map AS map ON map.rowid = search_fts.rowid
-     WHERE search_fts MATCH ? ${kindFilter}
+     WHERE search_fts MATCH ? ${filters.join(" ")}
      ORDER BY score
      LIMIT ?`,
     params,

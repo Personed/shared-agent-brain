@@ -17,8 +17,13 @@ describe("migration runner", () => {
     const db = new Database(":memory:");
 
     try {
-      expect(listMigrations()).toEqual(["0001_initial.sql", "0002_search_index.sql"]);
-      expect(applyMigrations(db)).toEqual(["0001_initial.sql", "0002_search_index.sql"]);
+      const migrations = [
+        "0001_initial.sql",
+        "0002_search_index.sql",
+        "0003_search_project_scope.sql",
+      ];
+      expect(listMigrations()).toEqual(migrations);
+      expect(applyMigrations(db)).toEqual(migrations);
       expect(applyMigrations(db)).toEqual([]);
 
       const tables = tableNames(db);
@@ -40,6 +45,10 @@ describe("migration runner", () => {
       ]) {
         expect(tables.has(table)).toBe(true);
       }
+      const searchMapColumns = db.query("PRAGMA table_info(search_fts_map)").all() as Array<{
+        name: string;
+      }>;
+      expect(searchMapColumns.map((column) => column.name)).toContain("project_id");
     } finally {
       db.close();
     }
