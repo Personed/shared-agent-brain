@@ -45,10 +45,10 @@ describe("BrainDatabase", () => {
   test("serializes async writes through the single-writer queue", async () => {
     const events: string[] = [];
     const write = (name: string, delay: number) =>
-      brain.write(async () => {
+      brain.write(async (db) => {
         events.push(`${name}:start`);
         await new Promise((resolve) => setTimeout(resolve, delay));
-        run(brain.writer, "INSERT INTO projects(slug, created_at) VALUES (?, ?)", [
+        run(db, "INSERT INTO projects(slug, created_at) VALUES (?, ?)", [
           name,
           new Date().toISOString(),
         ]);
