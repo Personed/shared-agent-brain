@@ -4,17 +4,17 @@ Status key: [ ] todo, [~] in progress, [x] done
 
 ## Milestone 0: Foundation (Week 1)
 
-- [ ] T0.1 Initialize Bun + TypeScript project, tsconfig, lint and format config
-- [ ] T0.2 Add config module with zod-validated env parsing
-- [ ] T0.3 Structured JSON logger and request ids
-- [ ] T0.4 CI workflow: install, typecheck, test on push and PR
-- [ ] T0.5 Commit-ready README with local run instructions
+- [x] T0.1 Initialize Bun + TypeScript project, tsconfig, lint and format config
+- [x] T0.2 Add config module with zod-validated env parsing
+- [x] T0.3 Structured JSON logger and request ids
+- [x] T0.4 CI workflow: install, typecheck, test on push and PR
+- [x] T0.5 Commit-ready README with local run instructions
 
 ## Milestone 1: Storage Layer (Week 1-2)
 
 - [ ] T1.1 SQLite client: open with WAL, synchronous=NORMAL, busy_timeout, cache_size
-- [ ] T1.2 Versioned migrations runner (schema_version table)
-- [ ] T1.3 Create schema: projects, decisions, checkpoints, locks, tasks, task_events, audit
+- [x] T1.2 Versioned migrations runner (schema_version table)
+- [x] T1.3 Create schema: projects, decisions, checkpoints, locks, tasks, task_events, audit
 - [ ] T1.4 FTS5 table and triggers or sync routines for search_fts
 - [ ] T1.5 Single-writer queue plus read connection pool
 - [ ] T1.6 Backup job (VACUUM INTO, retain 7) and test restore
