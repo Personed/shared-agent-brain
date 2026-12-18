@@ -35,6 +35,15 @@ ENABLE_EMBEDDINGS=false
 
 Do not set `PORT` or `HOST` manually; Vertra reserves and injects them. Do not commit real secrets.
 
+## Security review outcomes
+
+- MCP bearer tokens are random 32-byte values shown once by `token:generate`; only SHA-256 hashes are configured, and comparisons use constant-time equality.
+- GitHub webhook signatures are HMAC-SHA256 over the exact raw body and compared in constant time. Repository allowlisting is fail-closed: an empty `REPO_ALLOWLIST` ignores every push.
+- Use a fine-grained GitHub token or GitHub App credential with read-only contents permission only; the service never writes to GitHub.
+- Logs are structured JSON and redact keys containing `secret`, `token`, `password`, `authorization`, or `api_key`; webhook and MCP request bodies are not logged. Upstream embedding errors intentionally exclude response bodies.
+- `/healthz` and `/metrics` are public by design for platform checks. Metrics expose counters, memory, queue depth, and lag only—never token values, file contents, decisions, or symbols. Restrict them at the platform/proxy layer if even operational metadata must be private.
+- SQLite backups contain the same sensitive project memory as the primary database; protect Vertra file access and downloaded backups accordingly.
+
 ## Deploy with a custom Docker image
 
 1. In Vertra Cloud, open **Docker images → Create image**.

@@ -2,6 +2,7 @@ import { loadConfig } from "./config";
 import { startBackupJob } from "./db/backup";
 import { BrainDatabase } from "./db/client";
 import { applyMigrations } from "./db/migrations";
+import { ensureVectorIndex } from "./db/vec";
 import { createLogger, newRequestId } from "./obs/log";
 import { startMemoryMonitor } from "./obs/metrics";
 import { createObservabilityRoutes } from "./obs/routes";
@@ -16,6 +17,11 @@ const logger = createLogger({ level: config.logLevel });
 const brain = new BrainDatabase({ path: config.dbPath });
 
 await brain.migrate(applyMigrations);
+if (config.enableEmbeddings) {
+  await brain.writeTransaction((db) => {
+    ensureVectorIndex(db, { enabled: true });
+  });
+}
 
 const additionalRoutes: AdditionalRoute[] = [];
 let syncEngine: GitHubSyncEngine | undefined;

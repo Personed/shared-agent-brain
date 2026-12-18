@@ -35,7 +35,7 @@ A single Bun process that exposes an MCP server over HTTP (streamable transport)
 | Vectors | sqlite-vec (optional, flagged) | Keeps vectors in the same file |
 | MCP | Official TypeScript MCP SDK on Bun | Protocol compliance |
 | Diff parsing | unified-diff parser (hand-rolled, streaming) | Low memory, no heavy deps |
-| Symbol extraction | Lightweight tree-sitter WASM grammars, loaded lazily per language | Accurate symbols with bounded memory |
+| Symbol extraction | Lightweight language-aware top-level parser heuristics | Meets the strict RSS budget; tree-sitter WASM was evaluated but exceeded it |
 | Hosting | Vertra Cloud container with persistent volume | Requested target |
 
 ## 3. Module Layout
@@ -154,11 +154,11 @@ Task state machine: todo -> in_progress -> review -> done; in_progress <-> block
 | Bun runtime baseline | 30 MB |
 | SQLite page cache (cache_size set to about 8 MB) | 10 MB |
 | Webhook queue and diff stream buffers | 10 MB |
-| tree-sitter WASM grammars (lazy, max 4 loaded) | 25 MB |
+| Symbol parser and extraction buffers | 5 MB |
 | MCP and HTTP overhead | 10 MB |
-| Headroom | 15 MB |
+| Headroom | 35 MB |
 
-Embeddings are off by default. When enabled, the embedding provider is remote (no local model) to avoid memory growth.
+Embeddings are off by default. When enabled, the embedding provider is remote (no local model) to avoid memory growth. Tree-sitter WASM was evaluated for symbol extraction and rejected for v1: initializing its runtime plus all four required grammars pushed a full HTTP-server process above the strict 100 MB RSS budget in local measurement, while the heuristic parser keeps steady-state RSS near 53-61 MB in the 50k-file benchmark/container smoke.
 
 ## 8. Security
 

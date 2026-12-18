@@ -52,14 +52,14 @@ Status key: [ ] todo, [~] in progress, [x] done
 
 - [x] T4.1 FTS5 queries wired into get_project_context
 - [x] T4.2 Ranking: recency weighting plus BM25
-- [ ] T4.3 Optional sqlite-vec table behind ENABLE_EMBEDDINGS flag
-- [ ] T4.4 Remote embedding provider adapter (no local model)
-- [ ] T4.5 Benchmark FTS versus hybrid on a 100k symbol dataset
+- [x] T4.3 Optional sqlite-vec table behind ENABLE_EMBEDDINGS flag
+- [x] T4.4 Remote embedding provider adapter (no local model)
+- [x] T4.5 Benchmark FTS versus hybrid on a 100k symbol dataset
 
 ## Milestone 5: Hardening and Memory Budget (Week 6-7)
 
 - [x] T5.1 Load test: 50k files, 100k symbols; record RSS and p95 latency
-- [x] T5.2 Tune cache_size, queue limits, grammar lazy-loading cap (max 4)
+- [x] T5.2 Tune cache_size, queue limits, and bounded parser/extraction memory
 - [x] T5.3 Enforce RSS alarm and log warning above 90 MB
 - [x] T5.4 Graceful shutdown with WAL truncate and queue drain
 - [x] T5.5 Lock expiry sweep and metrics endpoint
