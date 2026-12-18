@@ -81,6 +81,18 @@ export async function expireLocks(brain: BrainDatabase, projectId: number) {
   });
 }
 
+export async function expireAllLocks(brain: BrainDatabase) {
+  return brain.writeTransaction((db) => {
+    const now = new Date().toISOString();
+    const result = run(
+      db,
+      "UPDATE locks SET released_at = ? WHERE released_at IS NULL AND expires_at <= ?",
+      [now, now],
+    );
+    return Number(result.changes);
+  });
+}
+
 export async function acquireTaskLock(
   brain: BrainDatabase,
   input: {
