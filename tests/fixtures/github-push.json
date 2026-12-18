@@ -1,0 +1,9 @@
+{
+  "ref": "refs/heads/main",
+  "before": "before-sha",
+  "after": "after-sha",
+  "repository": {
+    "full_name": "Personed/shared-agent-brain",
+    "default_branch": "main"
+  }
+}
