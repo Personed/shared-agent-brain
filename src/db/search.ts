@@ -11,6 +11,18 @@ export interface SearchEntry {
 
 export interface SearchHit extends SearchEntry {
   score: number;
+  bm25Score: number;
+  recencyScore: number;
+  referenceTime: string | null;
+}
+
+export interface SearchOptions {
+  kind?: string | undefined;
+  projectId?: number | undefined;
+  limit?: number | undefined;
+  recencyHalfLifeHours?: number | undefined;
+  bm25Weight?: number | undefined;
+  recencyWeight?: number | undefined;
 }
 
 type SearchMapRow = {
@@ -101,12 +113,12 @@ export function deleteSearchEntry(db: Database, kind: string, refId: string) {
   return true;
 }
 
-export function searchIndex(
-  db: Database,
-  query: string,
-  options: { kind?: string; projectId?: number; limit?: number } = {},
-): SearchHit[] {
+export function searchIndex(db: Database, query: string, options: SearchOptions = {}): SearchHit[] {
   const limit = Math.max(1, Math.trunc(options.limit ?? 10));
+  const recencyHalfLifeHours = Math.max(1, options.recencyHalfLifeHours ?? 24 * 7);
+  const bm25Weight = options.bm25Weight ?? 0.75;
+  const recencyWeight = options.recencyWeight ?? 0.25;
+  const now = new Date().toISOString();
   const filters: string[] = [];
   const params: (string | number)[] = [query];
   if (options.kind) {
@@ -117,14 +129,70 @@ export function searchIndex(
     filters.push("AND map.project_id = ?");
     params.push(options.projectId);
   }
-  params.push(limit);
+  params.push(now, recencyHalfLifeHours, bm25Weight, recencyWeight, limit);
   return all<SearchHit>(
     db,
-    `SELECT map.kind, map.ref_id AS refId, map.project_id AS projectId, map.title, map.body, bm25(search_fts) AS score
-     FROM search_fts
-     JOIN search_fts_map AS map ON map.rowid = search_fts.rowid
-     WHERE search_fts MATCH ? ${filters.join(" ")}
-     ORDER BY score
+    `WITH hits AS (
+       SELECT
+         map.rowid,
+         map.kind,
+         map.ref_id AS "refId",
+         map.project_id AS "projectId",
+         map.title,
+         map.body,
+         bm25(search_fts) AS "bm25Score",
+         CASE map.kind
+           WHEN 'decision' THEN (
+             SELECT created_at FROM decisions
+             WHERE id = CAST(map.ref_id AS INTEGER) AND project_id = map.project_id
+           )
+           WHEN 'checkpoint' THEN (
+             SELECT created_at FROM checkpoints
+             WHERE id = CAST(map.ref_id AS INTEGER) AND project_id = map.project_id
+           )
+           WHEN 'architecture' THEN (
+             SELECT created_at FROM architecture_log
+             WHERE id = CAST(map.ref_id AS INTEGER) AND project_id = map.project_id
+           )
+           WHEN 'symbol' THEN (
+             SELECT commits_index.indexed_at
+             FROM symbols
+             JOIN files ON files.id = symbols.file_id
+             LEFT JOIN commits_index
+               ON commits_index.project_id = files.project_id
+              AND commits_index.sha = symbols.last_sha
+             WHERE symbols.id = CAST(map.ref_id AS INTEGER)
+           )
+         END AS "referenceTime"
+       FROM search_fts
+       JOIN search_fts_map AS map ON map.rowid = search_fts.rowid
+       WHERE search_fts MATCH ? ${filters.join(" ")}
+     ), scored AS (
+       SELECT
+         hits.*,
+         CASE
+           WHEN MAX("bm25Score") OVER () = MIN("bm25Score") OVER () THEN 0.5
+           ELSE (MAX("bm25Score") OVER () - "bm25Score") /
+                (MAX("bm25Score") OVER () - MIN("bm25Score") OVER ())
+         END AS "bm25Relevance",
+         COALESCE(
+           exp(-max((julianday(?) - julianday("referenceTime")) * 24.0, 0.0) / ?),
+           0.5
+         ) AS "recencyScore"
+       FROM hits
+     )
+     SELECT
+       kind,
+       "refId",
+       "projectId",
+       title,
+       body,
+       (? * "bm25Relevance" + ? * "recencyScore") AS score,
+       "bm25Score",
+       "recencyScore",
+       "referenceTime"
+     FROM scored
+     ORDER BY score DESC, "referenceTime" DESC, rowid DESC
      LIMIT ?`,
     params,
   );
