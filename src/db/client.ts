@@ -41,7 +41,7 @@ function configure(db: Database, cacheSizeKib: number, busyTimeoutMs: number) {
 
 export class BrainDatabase {
   readonly path: string;
-  readonly writer: Database;
+  private readonly writer: Database;
   private readonly readers: Database[] = [];
   private readCursor = 0;
   private queue: Promise<void> = Promise.resolve();
