@@ -193,6 +193,39 @@ describe("BrainRepository", () => {
     expect(hits[0]?.refId).toBe(String(firstDecision));
   });
 
+  test("ranks recent project-scoped FTS hits above older equivalent hits", async () => {
+    const repository = new BrainRepository(brain);
+    const targetProject = await repository.ensureProject("ranked-project");
+    const otherProject = await repository.ensureProject("other-ranked-project");
+    const checkpoint = {
+      agent: "rank-agent",
+      summary: "recency ranking probe",
+      nextSteps: "same ranking body",
+    };
+    const oldId = await repository.addCheckpoint({ projectId: targetProject.id, ...checkpoint });
+    const newId = await repository.addCheckpoint({ projectId: targetProject.id, ...checkpoint });
+    await repository.addCheckpoint({ projectId: otherProject.id, ...checkpoint });
+
+    const oldDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const newDate = new Date().toISOString();
+    await brain.write((db) => {
+      run(db, "UPDATE checkpoints SET created_at = ? WHERE id = ?", [oldDate, oldId]);
+      run(db, "UPDATE checkpoints SET created_at = ? WHERE id = ?", [newDate, newId]);
+    });
+
+    const hits = brain.read((db) =>
+      searchIndex(db, "recency", {
+        projectId: targetProject.id,
+        kind: "checkpoint",
+        limit: 10,
+      }),
+    );
+
+    expect(hits.map((hit) => hit.refId)).toEqual([String(newId), String(oldId)]);
+    expect(hits.every((hit) => hit.projectId === targetProject.id)).toBe(true);
+    expect(hits[0]?.recencyScore).toBeGreaterThan(hits[1]?.recencyScore ?? 0);
+  });
+
   test("replaces file symbols and removes stale symbol index entries", async () => {
     const repository = new BrainRepository(brain);
     const project = await repository.ensureProject("brain");
