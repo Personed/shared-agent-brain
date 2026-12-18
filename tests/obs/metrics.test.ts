@@ -70,6 +70,20 @@ test("metrics handler reports memory, queue, sync lag, deliveries, and locks", a
   expect(metrics.locks).toEqual({ active: 1, expired_unreleased: 1 });
 });
 
+test("metrics handler uses its creation time as the default uptime baseline", async () => {
+  let currentTimeMs = 100_000;
+  const handler = createMetricsHandler({
+    brain,
+    now: () => currentTimeMs,
+    rssWarningBytes: Number.MAX_SAFE_INTEGER,
+  });
+
+  currentTimeMs = 102_500;
+  const response = await handler();
+  const metrics = (await response.json()) as MetricsSnapshot;
+  expect(metrics.uptime_seconds).toBe(2.5);
+});
+
 test("observability routes expose GET /metrics and log RSS warning once while over budget", async () => {
   const warnings: string[] = [];
   const logger = {
