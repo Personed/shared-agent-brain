@@ -31,9 +31,19 @@ GITHUB_TOKEN=<fine-grained PAT or GitHub App token with contents:read>
 AGENT_TOKEN_HASHES=<comma-separated-sha256-token-hashes>
 REPO_ALLOWLIST=Personed/shared-agent-brain
 ENABLE_EMBEDDINGS=false
+# Required only when ENABLE_EMBEDDINGS=true:
+EMBEDDING_API_KEY=<openai-compatible-embedding-key>
+EMBEDDING_MODEL=text-embedding-3-small
+EMBEDDING_DIMENSIONS=256
+EMBEDDING_BASE_URL=https://api.openai.com/v1
+EMBEDDING_TIMEOUT_MS=10000
+EMBEDDING_BATCH_SIZE=32
+EMBEDDING_MAX_INPUT_CHARS=8192
 ```
 
-Do not set `PORT` or `HOST` manually; Vertra reserves and injects them. Do not commit real secrets.
+Do not set `PORT` or `HOST` manually; Vertra reserves and injects them. Do not commit real secrets. Startup fails closed when `ENABLE_EMBEDDINGS=true` without `EMBEDDING_API_KEY`.
+
+Embeddings are optional and remain off by default. When enabled, titles/bodies of indexed decisions, checkpoints, architecture entries, and symbol metadata are sent to the configured remote embedding provider; use a provider/model approved for that repository content. Runtime provider failures are logged without response bodies and the service falls back to FTS rather than breaking writes or `get_project_context`; after a failure, a simple circuit breaker skips new provider calls for 60 seconds before trying again. Embedding generation is capped at 256 inputs per write operation (including symbols within one file) and batched (default 32 inputs/request) to bound memory and provider latency. `search_vec` uses cosine distance. `EMBEDDING_DIMENSIONS` and the vector metric are fixed for a database once `search_vec` is created; changing either requires recreating the vector index. The default `256` keeps the deployment lightweight in storage and query latency; use `1536` only as an explicit quality-oriented choice after accepting the larger vector database and slower search.
 
 ## Security review outcomes
 

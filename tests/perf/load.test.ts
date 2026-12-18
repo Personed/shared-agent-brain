@@ -31,4 +31,6 @@ test("load benchmark reports FTS, vector, and hybrid timings with embeddings ena
   expect(result.fts_direct?.avg_ms).toBeGreaterThan(0);
   expect(result.vector_direct?.avg_ms).toBeGreaterThan(0);
   expect(result.hybrid_direct?.avg_ms).toBeGreaterThan(0);
+  expect(result.context_with_hybrid_query?.avg_ms).toBeGreaterThan(0);
+  expect(result.context_with_broad_hybrid_query?.avg_ms).toBeGreaterThan(0);
 });

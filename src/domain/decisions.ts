@@ -1,5 +1,6 @@
 import type { BrainDatabase } from "../db/client";
 import { BrainRepository } from "../db/repository";
+import type { EmbeddingRuntime } from "./embeddings";
 
 export interface RememberDecisionInput {
   project: string;
@@ -13,8 +14,12 @@ export interface RememberDecisionInput {
   agent?: string | undefined;
 }
 
-export async function rememberDecision(brain: BrainDatabase, input: RememberDecisionInput) {
-  const repository = new BrainRepository(brain);
+export async function rememberDecision(
+  brain: BrainDatabase,
+  input: RememberDecisionInput,
+  embedding?: EmbeddingRuntime,
+) {
+  const repository = new BrainRepository(brain, embedding);
   const project = await repository.ensureProject(input.project);
   const decisionId = await repository.addDecision({
     projectId: project.id,

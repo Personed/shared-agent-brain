@@ -418,7 +418,7 @@
           </div>
           <div class="stats" aria-label="Indicadores principais">
             <div class="stat"><strong>&lt;100 MB</strong><span>budget estrito de RSS</span></div>
-            <div class="stat"><strong>61/61</strong><span>testes passando na validação final</span></div>
+            <div class="stat"><strong>72/72</strong><span>testes passando na validação final</span></div>
             <div class="stat"><strong>100k</strong><span>símbolos no benchmark de carga</span></div>
             <div class="stat"><strong>5 tools</strong><span>MCP core na v1</span></div>
           </div>
@@ -651,11 +651,11 @@ bun run test:load</code></pre>
           </article>
           <article class="card">
             <h3>Embeddings opcionais</h3>
-            <p>Contratos com <code>sqlite-vec</code>, provider remoto OpenAI-compatible e benchmark híbrido existem. O wiring completo de ingestão/consulta está sendo finalizado em revisão antes da operação recomendada.</p>
+            <p><code>sqlite-vec</code>, provider remoto OpenAI-compatible e busca híbrida estão wireados para decisions, checkpoints, architecture log e símbolos. O default operacional usa 256 dimensões com distância cosseno; falhas do provider abrem um circuit breaker de 60s e caem para FTS.</p>
           </article>
         </div>
         <div class="notice">
-          <strong>Privacidade:</strong> quando embeddings remotos forem habilitados, trechos indexados podem sair do container para o provider configurado.
+          <strong>Privacidade:</strong> quando embeddings remotos forem habilitados, títulos/corpos de memórias e metadados de símbolos indexados saem do container para o provider configurado.
           Mantenha <code>ENABLE_EMBEDDINGS=false</code> se o conteúdo não puder sair da infraestrutura.
         </div>
       </div>
@@ -724,12 +724,12 @@ bun run test:load</code></pre>
         <table>
           <thead><tr><th>Cenário</th><th>Resultado medido</th><th>Interpretação</th></tr></thead>
           <tbody>
-            <tr><td>Suite automatizada</td><td>61/61 testes, 254 assertions</td><td>migrações, storage, MCP, sync, observability, embeddings contracts e performance reduzida.</td></tr>
+            <tr><td>Suite automatizada</td><td>72/72 testes, 301 assertions</td><td>migrações, storage, MCP, sync, observability, embeddings wireados e performance reduzida.</td></tr>
             <tr><td>RSS benchmark FTS</td><td>~72–73 MB após carga e queries amplas</td><td>abaixo do limite estrito de 100 MB, com headroom operacional.</td></tr>
             <tr><td>Container smoke</td><td>~60 MB RSS em `/metrics`</td><td>container Docker respondeu `/healthz` e gerou backup local.</td></tr>
             <tr><td>FTS query específica</td><td>p95 ~0.2 ms no contexto</td><td>consultas usuais são essencialmente instantâneas.</td></tr>
             <tr><td>FTS query ampla</td><td>p95 ~57 ms no contexto; direct p95 ~85 ms</td><td>otimizada de ~285 ms para ficar abaixo do NFR de 150 ms.</td></tr>
-            <tr><td>Benchmark embeddings/contracts</td><td>RSS ~59.6 MB; vector p95 ~7.5 ms; hybrid p95 ~15.5 ms</td><td>medido no harness de contrato antes do wiring final de ingestão/consulta.</td></tr>
+            <tr><td>Benchmark embeddings wireados (256d)</td><td>RSS ~80.4 MB; hybrid p95 ~50.4 ms; broad hybrid p95 ~105.3 ms</td><td>medido com provider fake determinístico no dataset completo; não inclui latência de rede e usa vetores de 256 dimensões.</td></tr>
           </tbody>
         </table>
       </div>
@@ -781,7 +781,15 @@ GITHUB_WEBHOOK_SECRET=&lt;random-32-byte-secret&gt;
 GITHUB_TOKEN=&lt;fine-grained-pat-contents-read&gt;
 AGENT_TOKEN_HASHES=&lt;hash-cursor&gt;,&lt;hash-devin&gt;
 REPO_ALLOWLIST=Personed/shared-agent-brain
-ENABLE_EMBEDDINGS=false</code></pre>
+ENABLE_EMBEDDINGS=false
+# Opcional quando ENABLE_EMBEDDINGS=true:
+# EMBEDDING_API_KEY=&lt;openai-compatible-embedding-key&gt;
+# EMBEDDING_MODEL=text-embedding-3-small
+# EMBEDDING_DIMENSIONS=256
+# EMBEDDING_BASE_URL=https://api.openai.com/v1
+# EMBEDDING_TIMEOUT_MS=10000
+# EMBEDDING_BATCH_SIZE=32
+# EMBEDDING_MAX_INPUT_CHARS=8192</code></pre>
             </div>
           </div>
           <div class="step">
@@ -906,7 +914,7 @@ GITHUB_TOKEN=&lt;token&gt; DB_PATH=/app/brain.db bun run reindex Personed/shared
           <div class="milestone"><span class="tag">concluído</span><div><strong>M1 Storage</strong><span>SQLite WAL, migrations, schema, FTS, writer queue, backups.</span></div></div>
           <div class="milestone"><span class="tag">concluído</span><div><strong>M2 MCP core</strong><span>HTTP streamable, stdio shim, auth e cinco tools principais.</span></div></div>
           <div class="milestone"><span class="tag">concluído</span><div><strong>M3 GitHub sync</strong><span>webhook HMAC, fila, diffs, símbolos e architecture log.</span></div></div>
-          <div class="milestone"><span class="tag">concluído</span><div><strong>M4 Search</strong><span>FTS integrado, BM25+recência, sqlite-vec/provider contracts e benchmark.</span></div></div>
+          <div class="milestone"><span class="tag">concluído</span><div><strong>M4 Search</strong><span>FTS integrado, BM25+recência, sqlite-vec/provider wireados e benchmark híbrido.</span></div></div>
           <div class="milestone"><span class="tag">concluído</span><div><strong>M5 Hardening</strong><span>load test, métricas, graceful shutdown, lock sweep, security review.</span></div></div>
           <div class="milestone"><span class="tag pending">operacional</span><div><strong>M6 Deploy Vertra</strong><span>Dockerfile/config/runbook prontos; secrets, webhook, smoke e conexão de clientes dependem da conta do operador.</span></div></div>
         </div>

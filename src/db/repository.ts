@@ -1,6 +1,8 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { type EmbeddingRuntime, embedTextsSafely, vectorOptions } from "../domain/embeddings";
 import { type BrainDatabase, all, get, run } from "./client";
 import { deleteSearchEntry, upsertSearchEntry } from "./search";
+import { deleteVectorEntry, upsertVectorEntry } from "./vec";
 
 export interface ProjectRow {
   id: number;
@@ -48,6 +50,8 @@ export interface ArchitectureLogInput {
 
 type TaskStatus = "todo" | "in_progress" | "blocked" | "review" | "done";
 
+const MAX_EMBEDDED_ITEMS_PER_WRITE = 256;
+
 const VALID_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   todo: ["in_progress"],
   in_progress: ["review", "blocked", "todo"],
@@ -65,7 +69,10 @@ function nullable(value: string | number | null | undefined): SQLQueryBindings {
 }
 
 export class BrainRepository {
-  constructor(private readonly brain: BrainDatabase) {}
+  constructor(
+    private readonly brain: BrainDatabase,
+    private readonly embedding?: EmbeddingRuntime,
+  ) {}
 
   ensureProject(slug: string, repoFullName?: string | null) {
     return this.brain.writeTransaction((db) => {
@@ -84,7 +91,11 @@ export class BrainRepository {
     });
   }
 
-  addDecision(input: DecisionInput) {
+  async addDecision(input: DecisionInput) {
+    const body = [input.decision, input.rationale, input.alternatives, input.tags, input.refs]
+      .filter(Boolean)
+      .join("\n");
+    const [embedding] = await embedTextsSafely(this.embedding, [`${input.title}\n${body}`]);
     return this.brain.writeTransaction((db) => {
       const createdAt = now();
       const result = run(
@@ -105,21 +116,38 @@ export class BrainRepository {
         ],
       );
       const id = Number(result.lastInsertRowid);
-      upsertSearchEntry(db, {
+      const searchRowid = upsertSearchEntry(db, {
         kind: "decision",
         refId: String(id),
         projectId: input.projectId,
         title: input.title,
-        body: [input.decision, input.rationale, input.alternatives, input.tags, input.refs]
-          .filter(Boolean)
-          .join("\n"),
+        body,
       });
+      if (embedding && this.embedding) {
+        upsertVectorEntry(
+          db,
+          {
+            rowid: searchRowid,
+            kind: "decision",
+            refId: String(id),
+            projectId: input.projectId,
+            embedding,
+          },
+          vectorOptions(this.embedding),
+        );
+      }
       insertAudit(db, input.authorAgent ?? "unknown", "decision.create", `decision:${id}`);
       return id;
     });
   }
 
-  addCheckpoint(input: CheckpointInput) {
+  async addCheckpoint(input: CheckpointInput) {
+    const body = [input.summary, input.filesTouched, input.nextSteps, input.branch, input.commitSha]
+      .filter(Boolean)
+      .join("\n");
+    const [embedding] = await embedTextsSafely(this.embedding, [
+      `Checkpoint by ${input.agent}\n${body}`,
+    ]);
     return this.brain.writeTransaction((db) => {
       const result = run(
         db,
@@ -137,42 +165,86 @@ export class BrainRepository {
         ],
       );
       const id = Number(result.lastInsertRowid);
-      upsertSearchEntry(db, {
+      const searchRowid = upsertSearchEntry(db, {
         kind: "checkpoint",
         refId: String(id),
         projectId: input.projectId,
         title: `Checkpoint by ${input.agent}`,
-        body: [input.summary, input.filesTouched, input.nextSteps, input.branch, input.commitSha]
-          .filter(Boolean)
-          .join("\n"),
+        body,
       });
+      if (embedding && this.embedding) {
+        upsertVectorEntry(
+          db,
+          {
+            rowid: searchRowid,
+            kind: "checkpoint",
+            refId: String(id),
+            projectId: input.projectId,
+            embedding,
+          },
+          vectorOptions(this.embedding),
+        );
+      }
       insertAudit(db, input.agent, "checkpoint.create", `checkpoint:${id}`);
       return id;
     });
   }
 
-  addArchitectureLog(input: ArchitectureLogInput) {
+  async addArchitectureLog(input: ArchitectureLogInput) {
+    const [id] = await this.addArchitectureLogs([input]);
+    if (id === undefined) {
+      throw new Error("architecture log insert did not return an id");
+    }
+    return id;
+  }
+
+  async addArchitectureLogs(inputs: ArchitectureLogInput[]) {
+    const bodies = inputs.map((input) => [input.summary, input.sha, input.path].join("\n"));
+    const embeddings = await embedTextsSafely(
+      this.embedding,
+      inputs
+        .slice(0, MAX_EMBEDDED_ITEMS_PER_WRITE)
+        .map((input, index) => `${input.change}: ${input.path}\n${bodies[index] ?? ""}`),
+    );
     return this.brain.writeTransaction((db) => {
-      const result = run(
-        db,
-        `INSERT INTO architecture_log(project_id, sha, path, change, summary, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [input.projectId, input.sha, input.path, input.change, input.summary, now()],
-      );
-      const id = Number(result.lastInsertRowid);
-      upsertSearchEntry(db, {
-        kind: "architecture",
-        refId: String(id),
-        projectId: input.projectId,
-        title: `${input.change}: ${input.path}`,
-        body: [input.summary, input.sha, input.path].join("\n"),
-      });
-      insertAudit(db, "sync", "architecture_log.create", `architecture_log:${id}`);
-      return id;
+      const ids: number[] = [];
+      for (const [index, input] of inputs.entries()) {
+        const result = run(
+          db,
+          `INSERT INTO architecture_log(project_id, sha, path, change, summary, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [input.projectId, input.sha, input.path, input.change, input.summary, now()],
+        );
+        const id = Number(result.lastInsertRowid);
+        ids.push(id);
+        const searchRowid = upsertSearchEntry(db, {
+          kind: "architecture",
+          refId: String(id),
+          projectId: input.projectId,
+          title: `${input.change}: ${input.path}`,
+          body: bodies[index] ?? "",
+        });
+        const embedding = embeddings[index];
+        if (embedding && this.embedding) {
+          upsertVectorEntry(
+            db,
+            {
+              rowid: searchRowid,
+              kind: "architecture",
+              refId: String(id),
+              projectId: input.projectId,
+              embedding,
+            },
+            vectorOptions(this.embedding),
+          );
+        }
+        insertAudit(db, "sync", "architecture_log.create", `architecture_log:${id}`);
+      }
+      return ids;
     });
   }
 
-  replaceFileSymbols(
+  async replaceFileSymbols(
     projectId: number,
     path: string,
     sha: string,
@@ -180,6 +252,11 @@ export class BrainRepository {
     symbols: SymbolInput[],
     removed = false,
   ) {
+    const bodies = symbols.map((symbol) => `${path}\n${symbol.name}\n${symbol.kind}`);
+    const embeddings = await embedTextsSafely(
+      this.embedding,
+      bodies.slice(0, MAX_EMBEDDED_ITEMS_PER_WRITE),
+    );
     return this.brain.writeTransaction((db) => {
       run(
         db,
@@ -200,11 +277,20 @@ export class BrainRepository {
       ]);
       for (const symbol of oldSymbols) {
         deleteSearchEntry(db, "symbol", String(symbol.id));
+        if (this.embedding) {
+          deleteVectorEntry(
+            db,
+            "symbol",
+            String(symbol.id),
+            projectId,
+            vectorOptions(this.embedding),
+          );
+        }
       }
       run(db, "DELETE FROM symbols WHERE file_id = ?", [file.id]);
 
       const ids: number[] = [];
-      for (const symbol of symbols) {
+      for (const [index, symbol] of symbols.entries()) {
         const result = run(
           db,
           "INSERT INTO symbols(file_id, name, kind, line_start, line_end, last_sha) VALUES (?, ?, ?, ?, ?, ?)",
@@ -212,13 +298,27 @@ export class BrainRepository {
         );
         const id = Number(result.lastInsertRowid);
         ids.push(id);
-        upsertSearchEntry(db, {
+        const searchRowid = upsertSearchEntry(db, {
           kind: "symbol",
           refId: String(id),
           projectId,
           title: `${symbol.kind} ${symbol.name}`,
-          body: `${path}\n${symbol.name}\n${symbol.kind}`,
+          body: bodies[index] ?? "",
         });
+        const embedding = index < MAX_EMBEDDED_ITEMS_PER_WRITE ? embeddings[index] : null;
+        if (embedding && this.embedding) {
+          upsertVectorEntry(
+            db,
+            {
+              rowid: searchRowid,
+              kind: "symbol",
+              refId: String(id),
+              projectId,
+              embedding,
+            },
+            vectorOptions(this.embedding),
+          );
+        }
       }
       insertAudit(db, "sync", "file.symbols.replace", path);
       return { fileId: file.id, symbolIds: ids };

@@ -7,6 +7,7 @@ import { applyMigrations } from "../src/db/migrations";
 import { searchIndex } from "../src/db/search";
 import { ensureVectorIndex, searchVectorIndex } from "../src/db/vec";
 import { getProjectContext } from "../src/domain/context";
+import type { EmbeddingRuntime } from "../src/domain/embeddings";
 
 export interface LoadTestOptions {
   files?: number | undefined;
@@ -22,7 +23,7 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
   const symbolsPerFile = options.symbolsPerFile ?? 2;
   const iterations = options.iterations ?? 100;
   const includeEmbeddings = options.embeddings ?? false;
-  const vectorDimensions = Math.max(1, Math.trunc(options.vectorDimensions ?? 32));
+  const vectorDimensions = Math.max(1, Math.trunc(options.vectorDimensions ?? 256));
   const tempDir = mkdtempSync(join(tmpdir(), "brain-load-test-"));
   const dbPath = join(tempDir, "brain.db");
   const brain = new BrainDatabase({ path: dbPath, readConnections: 2 });
@@ -88,6 +89,19 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
     const targetSymbolId = targetFileIndex * symbolsPerFile + targetSymbolIndex + 1;
     const targetQuery = `symbol${targetFileIndex}_${targetSymbolIndex}`;
     const queryEmbedding = embeddingForSymbol(targetSymbolId, vectorDimensions);
+    const embeddingRuntime: EmbeddingRuntime | undefined = includeEmbeddings
+      ? {
+          dimensions: vectorDimensions,
+          provider: {
+            model: "load-test-deterministic",
+            dimensions: vectorDimensions,
+            embed: async (texts) =>
+              texts.map((text) =>
+                Array.from(embeddingForText(text, vectorDimensions, symbolsPerFile)),
+              ),
+          },
+        }
+      : undefined;
     const vectorOptions = {
       enabled: true,
       dimensions: vectorDimensions,
@@ -134,6 +148,28 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
           hybrid_direct: await measureOperation(iterations, () =>
             brain.read((db) => hybridSearchIndex(db, targetQuery, queryEmbedding, vectorOptions)),
           ),
+          context_with_hybrid_query: await measureOperation(iterations, () =>
+            getProjectContext(
+              brain,
+              {
+                project: "load-project",
+                query: targetQuery,
+                maxTokens: 2000,
+              },
+              embeddingRuntime,
+            ),
+          ),
+          context_with_broad_hybrid_query: await measureOperation(iterations, () =>
+            getProjectContext(
+              brain,
+              {
+                project: "load-project",
+                query: "function",
+                maxTokens: 2000,
+              },
+              embeddingRuntime,
+            ),
+          ),
         }
       : {};
     const memory = process.memoryUsage();
@@ -178,6 +214,16 @@ async function measureOperation<T>(iterations: number, operation: () => T | Prom
   };
 }
 
+function embeddingForText(text: string, dimensions: number, symbolsPerFile: number) {
+  const match = /symbol(\d+)_(\d+)/.exec(text);
+  if (!match) {
+    return embeddingForSymbol(0, dimensions);
+  }
+  const fileIndex = Number(match[1]);
+  const symbolIndex = Number(match[2]);
+  return embeddingForSymbol(fileIndex * symbolsPerFile + symbolIndex + 1, dimensions);
+}
+
 function embeddingForSymbol(symbolId: number, dimensions: number) {
   const vector = new Float32Array(dimensions);
   const scale = 1 / Math.sqrt(dimensions);
@@ -203,7 +249,7 @@ if (import.meta.main) {
     iterations: Number(process.env.LOAD_ITERATIONS ?? 100),
     keepDatabase: process.env.LOAD_KEEP_DATABASE === "true",
     embeddings: process.env.LOAD_EMBEDDINGS === "true",
-    vectorDimensions: Number(process.env.LOAD_VECTOR_DIMENSIONS ?? 32),
+    vectorDimensions: Number(process.env.LOAD_VECTOR_DIMENSIONS ?? 256),
   });
   console.log(JSON.stringify(result, null, 2));
 }

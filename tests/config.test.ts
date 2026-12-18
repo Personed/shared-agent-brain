@@ -19,6 +19,7 @@ describe("loadConfig", () => {
       DB_PATH: "/data/brain.db",
       PORT: "8080",
       ENABLE_EMBEDDINGS: "true",
+      EMBEDDING_API_KEY: "test-embedding-key",
       AGENT_TOKEN_HASHES: "abc, def,,ghi",
       REPO_ALLOWLIST: "Personed/shared-agent-brain, Personed/TALOS",
     });
@@ -26,6 +27,9 @@ describe("loadConfig", () => {
     expect(config.dbPath).toBe("/data/brain.db");
     expect(config.port).toBe(8080);
     expect(config.enableEmbeddings).toBe(true);
+    expect(config.embeddingApiKey).toBe("test-embedding-key");
+    expect(config.embeddingModel).toBe("text-embedding-3-small");
+    expect(config.embeddingDimensions).toBe(256);
     expect(config.agentTokenHashes).toEqual(["abc", "def", "ghi"]);
     expect(config.repoAllowlist).toEqual(["Personed/shared-agent-brain", "Personed/TALOS"]);
   });
@@ -34,6 +38,9 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ PORT: "not-a-number" })).toThrow("Invalid environment configuration");
     expect(() => loadConfig({ ENABLE_EMBEDDINGS: "yes" })).toThrow(
       "Invalid environment configuration",
+    );
+    expect(() => loadConfig({ ENABLE_EMBEDDINGS: "true" })).toThrow(
+      "EMBEDDING_API_KEY is required",
     );
   });
 });

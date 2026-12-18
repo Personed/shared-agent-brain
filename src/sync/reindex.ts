@@ -2,6 +2,8 @@ import { loadConfig } from "../config";
 import { BrainDatabase, all, run } from "../db/client";
 import { applyMigrations } from "../db/migrations";
 import { BrainRepository } from "../db/repository";
+import { ensureVectorIndex } from "../db/vec";
+import { createEmbeddingRuntime, vectorOptions } from "../domain/embeddings";
 import { type Logger, createLogger } from "../obs/log";
 import { isGeneratedPath } from "./diff";
 import { FileTooLargeError, GitHubClient } from "./github";
@@ -142,11 +144,26 @@ if (import.meta.main) {
   const brain = new BrainDatabase({ path: config.dbPath });
   try {
     await brain.migrate(applyMigrations);
+    const embedding = createEmbeddingRuntime({
+      enabled: config.enableEmbeddings,
+      apiKey: config.embeddingApiKey,
+      model: config.embeddingModel,
+      dimensions: config.embeddingDimensions,
+      baseUrl: config.embeddingBaseUrl,
+      timeoutMs: config.embeddingTimeoutMs,
+      batchSize: config.embeddingBatchSize,
+      maxInputChars: config.embeddingMaxInputChars,
+      logger: logger.child({ component: "embeddings" }),
+    });
+    if (embedding) {
+      await brain.writeTransaction((db) => ensureVectorIndex(db, vectorOptions(embedding)));
+    }
     const stats = await reindexRepository({
       brain,
       github: new GitHubClient({ token: config.githubToken }),
       repo,
       ref,
+      repository: new BrainRepository(brain, embedding),
       logger,
     });
     console.log(JSON.stringify(stats, null, 2));

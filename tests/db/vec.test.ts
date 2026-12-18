@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { getLoadablePath } from "sqlite-vec";
 import { all } from "../../src/db/client";
 import {
   deleteVectorEntry,
@@ -67,6 +68,7 @@ describe("sqlite-vec index", () => {
     });
     expect(hits).toHaveLength(2);
     expect(hits[0]).toMatchObject({ rowid: 1, refId: "1", projectId: 10, distance: 0 });
+    expect(hits[1]?.distance).toBeCloseTo(1);
     expect(hits.every((hit) => hit.projectId === 10)).toBe(true);
 
     upsertVectorEntry(
@@ -80,11 +82,31 @@ describe("sqlite-vec index", () => {
       },
       options,
     );
-    const rows = all(db, "SELECT rowid FROM search_vec WHERE kind = 'symbol' AND ref_id = '1'");
-    expect(rows).toHaveLength(1);
+    upsertVectorEntry(
+      db,
+      {
+        rowid: 4,
+        kind: "symbol",
+        refId: "1",
+        projectId: 11,
+        embedding: [1, 0],
+      },
+      options,
+    );
+    const rows = all(
+      db,
+      "SELECT rowid, project_id AS projectId FROM search_vec WHERE kind = 'symbol' AND ref_id = '1' ORDER BY project_id",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.projectId)).toEqual([10, 11]);
 
-    expect(deleteVectorEntry(db, "symbol", "1", options)).toBe(true);
-    expect(deleteVectorEntry(db, "symbol", "missing", options)).toBe(false);
+    expect(deleteVectorEntry(db, "symbol", "1", 10, options)).toBe(true);
+    expect(deleteVectorEntry(db, "symbol", "missing", 10, options)).toBe(false);
+    const remaining = all(
+      db,
+      "SELECT project_id AS projectId FROM search_vec WHERE kind = 'symbol' AND ref_id = '1'",
+    );
+    expect(remaining).toEqual([{ projectId: 11 }]);
   });
 
   test("is inert when disabled and rejects dimension mismatch", () => {
@@ -107,6 +129,21 @@ describe("sqlite-vec index", () => {
     ensureVectorIndex(db, { enabled: true, dimensions: 2 });
     expect(() => ensureVectorIndex(db, { enabled: true, dimensions: 3 })).toThrow(
       "dimensions mismatch",
+    );
+    const schema = db.query("SELECT sql FROM sqlite_master WHERE name = 'search_vec'").get() as {
+      sql: string;
+    } | null;
+    expect(schema?.sql).toContain("distance_metric=cosine");
+  });
+
+  test("rejects a legacy vector table without cosine distance metric", () => {
+    db.loadExtension(getLoadablePath());
+    db.exec(
+      "CREATE VIRTUAL TABLE search_vec USING vec0(embedding float[2], kind TEXT, ref_id TEXT, project_id INTEGER)",
+    );
+
+    expect(() => ensureVectorIndex(db, { enabled: true, dimensions: 2 })).toThrow(
+      "distance metric mismatch",
     );
   });
 });

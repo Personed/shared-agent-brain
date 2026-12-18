@@ -30,7 +30,7 @@ export interface VectorSearchOptions extends VectorIndexOptions {
   limit?: number | undefined;
 }
 
-const DEFAULT_DIMENSIONS = 1536;
+const DEFAULT_DIMENSIONS = 256;
 const loadedConnections = new WeakSet<Database>();
 
 export function ensureVectorIndex(db: Database, options: VectorIndexOptions = {}) {
@@ -47,7 +47,7 @@ export function ensureVectorIndex(db: Database, options: VectorIndexOptions = {}
   if (!existing) {
     db.exec(
       `CREATE VIRTUAL TABLE search_vec USING vec0(
-        embedding float[${dimensions}],
+        embedding float[${dimensions}] distance_metric=cosine,
         kind TEXT,
         ref_id TEXT,
         project_id INTEGER
@@ -60,6 +60,11 @@ export function ensureVectorIndex(db: Database, options: VectorIndexOptions = {}
   if (match?.[1] !== String(dimensions)) {
     throw new Error(
       `search_vec dimensions mismatch: table uses ${match?.[1] ?? "unknown"}, expected ${dimensions}`,
+    );
+  }
+  if (!/distance_metric\s*=\s*cosine/i.test(existing.sql)) {
+    throw new Error(
+      "search_vec distance metric mismatch: expected distance_metric=cosine; recreate search_vec and rebuild embeddings",
     );
   }
   return true;
@@ -75,7 +80,11 @@ export function upsertVectorEntry(
   }
   const dimensions = normalizeDimensions(options.dimensions);
   const embedding = normalizeEmbedding(entry.embedding, dimensions);
-  run(db, "DELETE FROM search_vec WHERE kind = ? AND ref_id = ?", [entry.kind, entry.refId]);
+  run(db, "DELETE FROM search_vec WHERE kind = ? AND ref_id = ? AND project_id = ?", [
+    entry.kind,
+    entry.refId,
+    entry.projectId,
+  ]);
   run(
     db,
     "INSERT INTO search_vec(rowid, embedding, kind, ref_id, project_id) VALUES (?, ?, ?, ?, ?)",
@@ -88,12 +97,17 @@ export function deleteVectorEntry(
   db: Database,
   kind: string,
   refId: string,
+  projectId: number,
   options: VectorIndexOptions = {},
 ) {
   if (!ensureVectorIndex(db, options)) {
     return false;
   }
-  const result = run(db, "DELETE FROM search_vec WHERE kind = ? AND ref_id = ?", [kind, refId]);
+  const result = run(
+    db,
+    "DELETE FROM search_vec WHERE kind = ? AND ref_id = ? AND project_id = ?",
+    [kind, refId, projectId],
+  );
   return Number(result.changes) > 0;
 }
 
