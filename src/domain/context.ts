@@ -36,6 +36,13 @@ export async function getProjectContext(
   input: ProjectContextInput,
   embedding?: EmbeddingRuntime,
 ): Promise<ContextBundle> {
+  const projectExists = brain.read(
+    (db) =>
+      get<{ id: number }>(db, "SELECT id FROM projects WHERE slug = ?", [input.project]) !== null,
+  );
+  if (!projectExists) {
+    throw new Error(`project not found: ${input.project}`);
+  }
   const [queryEmbedding] = input.query ? await embedTextsSafely(embedding, [input.query]) : [null];
   return brain.read((db) => {
     const project = get<ProjectRow>(db, "SELECT * FROM projects WHERE slug = ?", [input.project]);

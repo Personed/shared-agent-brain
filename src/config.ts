@@ -28,7 +28,7 @@ const envSchema = z
       .transform((value) => value === "true" || value === "1"),
     EMBEDDING_API_KEY: z.string().optional(),
     EMBEDDING_MODEL: z.string().min(1).default("text-embedding-3-small"),
-    EMBEDDING_DIMENSIONS: z.coerce.number().int().min(1).max(4096).default(1536),
+    EMBEDDING_DIMENSIONS: z.coerce.number().int().min(1).max(4096).default(256),
     EMBEDDING_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
     EMBEDDING_TIMEOUT_MS: z.coerce.number().int().min(1).default(10_000),
     EMBEDDING_BATCH_SIZE: z.coerce.number().int().min(1).max(128).default(32),

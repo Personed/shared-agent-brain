@@ -23,7 +23,7 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
   const symbolsPerFile = options.symbolsPerFile ?? 2;
   const iterations = options.iterations ?? 100;
   const includeEmbeddings = options.embeddings ?? false;
-  const vectorDimensions = Math.max(1, Math.trunc(options.vectorDimensions ?? 32));
+  const vectorDimensions = Math.max(1, Math.trunc(options.vectorDimensions ?? 256));
   const tempDir = mkdtempSync(join(tmpdir(), "brain-load-test-"));
   const dbPath = join(tempDir, "brain.db");
   const brain = new BrainDatabase({ path: dbPath, readConnections: 2 });
@@ -249,7 +249,7 @@ if (import.meta.main) {
     iterations: Number(process.env.LOAD_ITERATIONS ?? 100),
     keepDatabase: process.env.LOAD_KEEP_DATABASE === "true",
     embeddings: process.env.LOAD_EMBEDDINGS === "true",
-    vectorDimensions: Number(process.env.LOAD_VECTOR_DIMENSIONS ?? 32),
+    vectorDimensions: Number(process.env.LOAD_VECTOR_DIMENSIONS ?? 256),
   });
   console.log(JSON.stringify(result, null, 2));
 }

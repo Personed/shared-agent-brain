@@ -274,6 +274,69 @@ describe("embedding wiring", () => {
     expect(context.search_results[0]).toHaveProperty("bm25Score");
   });
 
+  test("circuit breaker skips repeated provider failures during cooldown", async () => {
+    const warnings: string[] = [];
+    const logger: Logger = {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: (message) => warnings.push(message),
+      error: () => undefined,
+      child: () => logger,
+    };
+    let calls = 0;
+    let shouldFail = true;
+    const embedding = runtime(async (texts) => {
+      calls += 1;
+      if (shouldFail) {
+        throw new Error("provider unavailable");
+      }
+      return unitEmbeddings(texts);
+    }, logger);
+    embedding.failureCooldownMs = 60_000;
+    const repository = new BrainRepository(brain, embedding);
+    const project = await repository.ensureProject("circuit-project");
+    const input = {
+      projectId: project.id,
+      title: "Circuit fallback",
+      decision: "circuit breaker fallback",
+      rationale: "avoid repeated timeouts",
+    };
+
+    await repository.addDecision(input);
+    expect(calls).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect(embedding.circuitOpenUntil ?? 0).toBeGreaterThan(Date.now());
+
+    await repository.addDecision(input);
+    expect(calls).toBe(1);
+    expect(warnings).toHaveLength(1);
+
+    shouldFail = false;
+    embedding.circuitOpenUntil = 0;
+    await repository.addDecision(input);
+    expect(calls).toBe(2);
+    const vectorRows = await brain.write((db) =>
+      all<{ count: number }>(
+        db,
+        "SELECT COUNT(*) AS count FROM search_vec WHERE kind = 'decision'",
+      ),
+    );
+    expect(vectorRows[0]?.count).toBe(1);
+  });
+
+  test("does not call the embedding provider when the project does not exist", async () => {
+    let calls = 0;
+    const embedding = runtime(async (texts) => {
+      calls += 1;
+      return unitEmbeddings(texts);
+    });
+
+    await expect(
+      getProjectContext(brain, { project: "missing-project", query: "semantic" }, embedding),
+    ).rejects.toThrow("project not found");
+    expect(calls).toBe(0);
+  });
+
   test("get_project_context returns vector-only semantic hits when embeddings are available", async () => {
     const embedding = runtime(unitEmbeddings);
     const repository = new BrainRepository(brain, embedding);

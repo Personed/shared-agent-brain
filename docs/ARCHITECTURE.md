@@ -158,7 +158,7 @@ Task state machine: todo -> in_progress -> review -> done; in_progress <-> block
 | MCP and HTTP overhead | 10 MB |
 | Headroom | 35 MB |
 
-Embeddings are off by default. When enabled, the embedding provider is remote (no local model) to avoid memory growth; indexed decision/checkpoint/architecture/symbol text leaves the service for that provider. Runtime provider failures fall back to FTS, and embedding generation is capped per write and batched to bound memory. Tree-sitter WASM was evaluated for symbol extraction and rejected for v1: initializing its runtime plus all four required grammars pushed a full HTTP-server process above the strict 100 MB RSS budget in local measurement, while the heuristic parser keeps steady-state RSS near 53-61 MB in the 50k-file benchmark/container smoke.
+Embeddings are off by default. When enabled, the embedding provider is remote (no local model) to avoid memory growth; indexed decision/checkpoint/architecture/symbol text leaves the service for that provider. Runtime provider failures fall back to FTS and open a 60-second circuit breaker to avoid repeated timeouts; embedding generation is capped per write and batched to bound memory. The operational default is 256 dimensions with cosine distance, with 1536 available as an explicit quality/latency tradeoff. Tree-sitter WASM was evaluated for symbol extraction and rejected for v1: initializing its runtime plus all four required grammars pushed a full HTTP-server process above the strict 100 MB RSS budget in local measurement, while the heuristic parser keeps steady-state RSS near 53-61 MB in the 50k-file benchmark/container smoke.
 
 ## 8. Security
 

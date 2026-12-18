@@ -6,6 +6,8 @@ export interface EmbeddingRuntime {
   dimensions: number;
   extensionPath?: string | undefined;
   logger?: Logger | undefined;
+  failureCooldownMs?: number | undefined;
+  circuitOpenUntil?: number | undefined;
 }
 
 export interface EmbeddingRuntimeOptions {
@@ -19,6 +21,7 @@ export interface EmbeddingRuntimeOptions {
   maxInputChars?: number | undefined;
   extensionPath?: string | undefined;
   logger?: Logger | undefined;
+  failureCooldownMs?: number | undefined;
 }
 
 export function createEmbeddingRuntime(
@@ -30,7 +33,7 @@ export function createEmbeddingRuntime(
   if (!options.apiKey) {
     throw new Error("EMBEDDING_API_KEY is required when ENABLE_EMBEDDINGS=true");
   }
-  const dimensions = Math.max(1, Math.trunc(options.dimensions ?? 1536));
+  const dimensions = Math.max(1, Math.trunc(options.dimensions ?? 256));
   return {
     provider: createRemoteEmbeddingProvider({
       apiKey: options.apiKey,
@@ -44,6 +47,8 @@ export function createEmbeddingRuntime(
     dimensions,
     extensionPath: options.extensionPath,
     logger: options.logger,
+    failureCooldownMs: Math.max(1, Math.trunc(options.failureCooldownMs ?? 60_000)),
+    circuitOpenUntil: 0,
   };
 }
 
@@ -52,6 +57,14 @@ export async function embedTextsSafely(
   texts: string[],
 ): Promise<(number[] | null)[]> {
   if (!runtime || texts.length === 0) {
+    return texts.map(() => null);
+  }
+  const now = Date.now();
+  const circuitOpenUntil = runtime.circuitOpenUntil ?? 0;
+  if (circuitOpenUntil > now) {
+    runtime.logger?.debug("embedding provider circuit open; continuing with FTS only", {
+      retryInMs: circuitOpenUntil - now,
+    });
     return texts.map(() => null);
   }
   try {
@@ -66,8 +79,10 @@ export async function embedTextsSafely(
     ) {
       throw new Error("embedding provider returned dimensions inconsistent with search_vec");
     }
+    runtime.circuitOpenUntil = 0;
     return embeddings;
   } catch (error) {
+    runtime.circuitOpenUntil = Date.now() + (runtime.failureCooldownMs ?? 60_000);
     runtime.logger?.warn("embedding provider failed; continuing with FTS only", { error });
     return texts.map(() => null);
   }

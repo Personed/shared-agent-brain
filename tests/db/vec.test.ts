@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { getLoadablePath } from "sqlite-vec";
 import { all } from "../../src/db/client";
 import {
   deleteVectorEntry,
@@ -67,6 +68,7 @@ describe("sqlite-vec index", () => {
     });
     expect(hits).toHaveLength(2);
     expect(hits[0]).toMatchObject({ rowid: 1, refId: "1", projectId: 10, distance: 0 });
+    expect(hits[1]?.distance).toBeCloseTo(1);
     expect(hits.every((hit) => hit.projectId === 10)).toBe(true);
 
     upsertVectorEntry(
@@ -127,6 +129,21 @@ describe("sqlite-vec index", () => {
     ensureVectorIndex(db, { enabled: true, dimensions: 2 });
     expect(() => ensureVectorIndex(db, { enabled: true, dimensions: 3 })).toThrow(
       "dimensions mismatch",
+    );
+    const schema = db.query("SELECT sql FROM sqlite_master WHERE name = 'search_vec'").get() as {
+      sql: string;
+    } | null;
+    expect(schema?.sql).toContain("distance_metric=cosine");
+  });
+
+  test("rejects a legacy vector table without cosine distance metric", () => {
+    db.loadExtension(getLoadablePath());
+    db.exec(
+      "CREATE VIRTUAL TABLE search_vec USING vec0(embedding float[2], kind TEXT, ref_id TEXT, project_id INTEGER)",
+    );
+
+    expect(() => ensureVectorIndex(db, { enabled: true, dimensions: 2 })).toThrow(
+      "distance metric mismatch",
     );
   });
 });

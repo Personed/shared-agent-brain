@@ -29,7 +29,7 @@ describe("loadConfig", () => {
     expect(config.enableEmbeddings).toBe(true);
     expect(config.embeddingApiKey).toBe("test-embedding-key");
     expect(config.embeddingModel).toBe("text-embedding-3-small");
-    expect(config.embeddingDimensions).toBe(1536);
+    expect(config.embeddingDimensions).toBe(256);
     expect(config.agentTokenHashes).toEqual(["abc", "def", "ghi"]);
     expect(config.repoAllowlist).toEqual(["Personed/shared-agent-brain", "Personed/TALOS"]);
   });

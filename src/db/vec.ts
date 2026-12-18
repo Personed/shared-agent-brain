@@ -30,7 +30,7 @@ export interface VectorSearchOptions extends VectorIndexOptions {
   limit?: number | undefined;
 }
 
-const DEFAULT_DIMENSIONS = 1536;
+const DEFAULT_DIMENSIONS = 256;
 const loadedConnections = new WeakSet<Database>();
 
 export function ensureVectorIndex(db: Database, options: VectorIndexOptions = {}) {
@@ -47,7 +47,7 @@ export function ensureVectorIndex(db: Database, options: VectorIndexOptions = {}
   if (!existing) {
     db.exec(
       `CREATE VIRTUAL TABLE search_vec USING vec0(
-        embedding float[${dimensions}],
+        embedding float[${dimensions}] distance_metric=cosine,
         kind TEXT,
         ref_id TEXT,
         project_id INTEGER
@@ -60,6 +60,11 @@ export function ensureVectorIndex(db: Database, options: VectorIndexOptions = {}
   if (match?.[1] !== String(dimensions)) {
     throw new Error(
       `search_vec dimensions mismatch: table uses ${match?.[1] ?? "unknown"}, expected ${dimensions}`,
+    );
+  }
+  if (!/distance_metric\s*=\s*cosine/i.test(existing.sql)) {
+    throw new Error(
+      "search_vec distance metric mismatch: expected distance_metric=cosine; recreate search_vec and rebuild embeddings",
     );
   }
   return true;
