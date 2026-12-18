@@ -38,7 +38,7 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
         "INSERT INTO search_fts(rowid, kind, ref_id, title, body) VALUES (?, ?, ?, ?, ?)",
       );
       const insertFtsMap = db.query(
-        "INSERT INTO search_fts_map(kind, ref_id, rowid, title, body) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO search_fts_map(kind, ref_id, rowid, project_id, title, body) VALUES (?, ?, ?, ?, ?, ?)",
       );
 
       for (let fileIndex = 0; fileIndex < fileCount; fileIndex += 1) {
@@ -52,7 +52,7 @@ export async function runLoadTest(options: LoadTestOptions = {}) {
           const title = `function ${name}`;
           const body = `${path}\n${name}\nfunction`;
           insertFts.run(symbolId, "symbol", String(symbolId), title, body);
-          insertFtsMap.run("symbol", String(symbolId), symbolId, title, body);
+          insertFtsMap.run("symbol", String(symbolId), symbolId, 1, title, body);
         }
       }
     });
